@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>青冥问剑 · Qingming Sandbox — 3D 修仙开放沙盒</title>
+  <meta name="description" content="中国修仙版 3D 开放沙盒 Demo：御青竹蜂云剑阵、引九霄神雷、五行符阵焚林冻湖、太初因果逆转光阴，支持键鼠与摄像头手势御剑。" />
+  <meta property="og:title" content="青冥问剑 · Qingming Sandbox" />
+  <meta property="og:description" content="Four cultivation sects, 12 destructible-world arts, gesture sword array, and Demon Guardian boss fight in your browser." />
+  <meta property="og:url" content="https://moonai.loan/" />
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #121216;
+      --surface2: #19191f;
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --jade: #34f5a5;
+      --gold: #f5d47a;
+      --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+      --sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    a { color: inherit; text-decoration: none; }
+    .topbar {
+      height: 52px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(9, 9, 11, 0.9);
+      backdrop-filter: blur(10px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      font-size: 15px;
+    }
+    .pixel-mark {
+      width: 14px;
+      height: 14px;
+      background: var(--jade);
+      box-shadow: 0 0 12px rgba(52, 245, 165, 0.65);
+    }
+    .nav {
+      display: flex;
+      gap: 18px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .nav a:hover { color: var(--text); }
+    .domain-badge {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 4px 10px;
+      border: 1px solid rgba(52, 245, 165, 0.35);
+      color: var(--jade);
+      border-radius: 6px;
+      background: rgba(52, 245, 165, 0.08);
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 22px 64px;
+    }
+
+    /* Patch.gg-style Stage + Sidebar */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      gap: 22px;
+      align-items: start;
+      margin-bottom: 28px;
+    }
+    .stage-box {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #0d191b;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    #preview-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #stage-frame {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: none;
+      z-index: 4;
+    }
+    .stage-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: linear-gradient(90deg, rgba(8, 12, 14, 0.88) 0%, rgba(8, 12, 14, 0.45) 55%, rgba(8, 12, 14, 0.15) 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 32px;
+    }
+    .stage-overlay h1 {
+      margin: 0 0 8px;
+      font-size: clamp(26px, 3vw, 38px);
+      font-family: 'Palatino Linotype', 'Songti SC', Georgia, serif;
+      color: var(--gold);
+      letter-spacing: 0.04em;
+    }
+    .stage-overlay p {
+      margin: 0 0 20px;
+      max-width: 440px;
+      font-size: 14.5px;
+      color: #d4e3dc;
+    }
+    .play-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .btn-play {
+      cursor: pointer;
+      border: 0;
+      padding: 11px 22px;
+      border-radius: 6px;
+      background: var(--jade);
+      color: #061410;
+      font-weight: 700;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: transform 0.12s, filter 0.12s;
+    }
+    .btn-play:hover { transform: translateY(-1px); filter: brightness(1.08); }
+    .btn-ghost {
+      cursor: pointer;
+      padding: 10px 16px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: rgba(18, 18, 22, 0.85);
+      color: var(--text);
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+    }
+    .btn-ghost:hover { border-color: var(--gold); color: var(--gold); }
+
+    .meta-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .author-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .author-line strong { color: var(--text); font-family: var(--mono); }
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 12px 0 16px;
+    }
+    .tag {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--muted);
+      background: var(--surface2);
+    }
+    .quick-launch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .q-chip {
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      font-size: 12.5px;
+      text-align: center;
+      transition: border-color 0.15s;
+    }
+    .q-chip:hover { border-color: var(--jade); color: var(--jade); }
+
+    /* Patch.gg Tabs */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+    }
+    .tab-btn {
+      cursor: pointer;
+      background: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-size: 14px;
+      padding: 10px 16px;
+      font-family: var(--sans);
+    }
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--jade);
+      font-weight: 600;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .sect-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 14px;
+      margin: 16px 0 26px;
+    }
+    .sect-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .sect-box h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: var(--gold);
+    }
+    .sect-box p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      margin: 14px 0 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    th, td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th {
+      color: var(--gold);
+      background: var(--surface2);
+      font-weight: 600;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 6px;
+      border-radius: 4px;
+      color: var(--jade);
+    }
+    @media (max-width: 900px) {
+      .stage-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="pixel-mark"></span>
+      <span>QINGMING · 修仙开放沙盒</span>
+    </div>
+    <nav class="nav">
+      <a href="./play.html">全屏试玩</a>
+      <a href="#sects">四大流派</a>
+      <a href="#controls">键鼠与手势</a>
+      <a href="https://github.com/Hollownx/qingming-sandbox" target="_blank" rel="noopener">GitHub 源码</a>
+    </nav>
+    <span class="domain-badge">moonai.loan · MIT</span>
+  </header>
+
+  <main class="container">
+    <section class="stage-grid">
+      <div class="stage-box" id="stage-box">
+        <canvas id="preview-canvas"></canvas>
+        <iframe id="stage-frame" title="青冥问剑 3D 沙盒"></iframe>
+        <div class="stage-overlay" id="stage-overlay">
+          <h1>青冥问剑 · 3D 修仙沙盒</h1>
+          <p>
+            御三百口青竹蜂云剑结游龙与大庚剑阵、一剑断山切碎古塔、呼风唤雨纵火冻湖、逆转三十帧光阴因果，迎战镇狱炎魔。
+          </p>
+          <div class="play-row">
+            <button class="btn-play" id="btn-embed-play">▶ 在此窗口立即游玩</button>
+            <a class="btn-ghost" href="./play.html">↗ 全屏沉浸模式</a>
+            <a class="btn-ghost" href="./play.html?hands=1">✋ 摄像头手势御剑</a>
+          </div>
+        </div>
+      </div>
+
+      <aside class="meta-panel">
+        <div class="author-line">
+          <span>作者 <strong>@Hollownx</strong></span>
+          <span>v0.1.0 · MIT 开源</span>
+        </div>
+        <div style="font-size:14px; color:#d4d4d8;">
+          基于 Three.js + WebGL2 + MediaPipe 纯客户端程序化构建：零外部场景贴图与音频文件，内置 60Hz 可断裂物理焊接建筑与 30Hz 增量时间倒流。
+        </div>
+        <div class="tag-row">
+          <span class="tag">Sandbox</span>
+          <span class="tag">Sword Array</span>
+          <span class="tag">Destruction</span>
+          <span class="tag">Boss Fight</span>
+          <span class="tag">Webcam Gestures</span>
+        </div>
+        <div style="font-size:12.5px; color:var(--muted);">快捷切入指定流派或 Boss 战：</div>
+        <div class="quick-launch">
+          <a class="q-chip" href="./play.html?sect=sword">⚔️ 青冥剑修</a>
+          <a class="q-chip" href="./play.html?sect=thunder">⚡ 神霄雷修</a>
+          <a class="q-chip" href="./play.html?sect=elements">🔥 青城符阵</a>
+          <a class="q-chip" href="./play.html?sect=karma&boss=1">👹 迎战镇狱炎魔</a>
+        </div>
+      </aside>
+    </section>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="about">About · 流派与法诀</button>
+      <button class="tab-btn" data-tab="updates">Updates · 版本记录</button>
+      <button class="tab-btn" data-tab="credits">Source &amp; Credits · 开源致谢</button>
+    </div>
+
+    <section class="tab-pane active" id="tab-about">
+      <h2 id="sects" style="margin-top:0;">四大修仙流派（12 门实景神通）</h2>
+      <div class="sect-grid">
+        <div class="sect-box">
+          <h3>一、青冥剑修（青竹蜂云剑）</h3>
+          <p>融合手势剑群与视平面切割：游龙穿刺砖瓦、青莲剑盾弹反火球、大庚剑阵十层旋斩引金雷、时停「一剑断山」削去古塔半截。</p>
+        </div>
+        <div class="sect-box">
+          <h3>二、神霄雷修（九霄雷法）</h3>
+          <p>蓄力投掷「九霄雷枪」插地引爆通天巨雷并炸出凹陷弹坑；「霹雳连雷」瞬发电弧击飞碎石并点燃干草。</p>
+        </div>
+        <div class="sect-box">
+          <h3>三、青城符阵（五行生克）</h3>
+          <p>「离火焚林」在 160×160 地表网格随风蔓延；「玄冥冰魄」灭火并冻结灵溪为可行冰面；「聚灵镇岳」拔起残垣砖块凝成巨印砸地。</p>
+        </div>
+        <div class="sect-box">
+          <h3>四、太初因果（体修与时空）</h3>
+          <p>「千钧天眼」虚空碾压拆毁楼阁；「星坠破空」穿云百米极速坠地；「光阴逆转」按 30Hz 增量日志令废墟与焦土倒流复原。</p>
+        </div>
+      </div>
+
+      <h2 id="controls">操作指南（键鼠 &amp; 摄像头手势）</h2>
+      <table>
+        <thead>
+          <tr><th>按键 / 手势</th><th>效果说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>WASD</code> / <code>Space</code> / <code>Shift</code></td><td>移动、踏剑凌空二段跳、御风冲刺</td></tr>
+          <tr><td><code>鼠标左键</code>（点按 / 长按 / 拖拽）</td><td>施放当前神通；大招长按蓄力；<code>3 一剑断山</code> 时停划线斩断</td></tr>
+          <tr><td><code>鼠标右键</code> / <code>Q</code></td><td>随时展开 360° <strong>青莲剑盾</strong>，可弹反镇狱炎魔投掷的大日火球</td></tr>
+          <tr><td><code>1 - 0</code> / <code>滚轮</code> / <code>Tab</code></td><td>切换 12 门神通；<code>Tab</code> 打开《仙途法典》流派总览</td></tr>
+          <tr><td><code>T</code> / <code>B</code> / <code>R</code> / <code>M</code></td><td><code>T</code> 时停与长按光阴倒流 · <code>B</code> 召唤镇狱炎魔 · <code>R</code> 重建宗门 · <code>M</code> 静音</td></tr>
+          <tr><td><code>G</code>（摄像头剑诀）</td><td>双指剑诀→游龙 · 握拳→剑盾 · 张掌→青莲 · 🤘摇滚诀→大庚剑阵（250ms 防抖）</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="tab-pane" id="tab-updates">
+      <h3>v0.1.0 — 开放沙盒首版（MIT 开源）</h3>
+      <ul>
+        <li>上线青绿山水宗门地图：含五层青石镇岳塔、歇山飞檐凉亭、宗门石牌坊、灵溪水潭与竹林松海。</li>
+        <li>实现自主 60Hz 刚体焊接破坏求解器与 30Hz 增量时间倒流系统（无需 WebGPU 亦可在常规浏览器稳定坍塌与复原）。</li>
+        <li>集成 300 口青竹蜂云剑群渲染（修复主剑缩放共享覆盖问题，支持 5.5 倍镇派巨剑与十层大庚剑阵）。</li>
+        <li>接入镇狱炎魔 Boss 战：含狂暴加速、震地冲击波及「一剑断山」斩碎 Boss 投日机制。</li>
+      </ul>
+    </section>
+
+    <section class="tab-pane" id="tab-credits">
+      <h3>开源协议与技术致谢</h3>
+      <p>本项目全部源码以 <strong>MIT License</strong> 开源发布于 <code>Hollownx/qingming-sandbox</code>，部署域名为 <code>moonai.loan</code>。</p>
+      <ul>
+        <li><strong>剑阵数学与手势启发</strong>：致谢 MIT 开源项目 <a href="https://github.com/NicoleZ-code/TheSwordArray" target="_blank" rel="noopener" style="color:var(--jade)">NicoleZ-code/TheSwordArray</a> 与 <a href="https://github.com/Brando-2077/sword-array-3d" target="_blank" rel="noopener" style="color:var(--jade)">Brando-2077/sword-array-3d</a>。</li>
+        <li><strong>呈现形态与沙盒设计灵感</strong>：受 Patch.gg 平台代表作 <em>Small Magic</em> 的程序化无贴图美学与沙盒交互理念启发（注：本项目 100% 为独立重写 MIT 代码，未复制 Small Magic 的 Patch 协议源码或非开源资产）。</li>
+        <li><strong>图形与视觉库</strong>：Three.js (MIT)、MediaPipe Tasks Vision (Apache-2.0)、原生 Web Audio API。</li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    // Patch-style animated preview background on the stage card
+    const c = document.getElementById('preview-canvas');
+    const ctx = c.getContext('2d');
+    const resize = () => {
+      c.width = c.clientWidth || 800;
+      c.height = c.clientHeight || 450;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const swords = Array.from({ length: 72 }, (_, i) => ({ a: i * 2.39996, r: 40 + Math.sqrt(i) * 26 }));
+    let t = 0;
+    function drawPreview() {
+      t += 0.016;
+      const w = c.width, h = c.height;
+      ctx.fillStyle = '#0a1618';
+      ctx.fillRect(0, 0, w, h);
+
+      // Distant mountain silhouettes
+      ctx.fillStyle = '#122a2e';
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let x = 0; x <= w; x += 40) {
+        ctx.lineTo(x, h * 0.62 - Math.sin(x * 0.008) * 35 - Math.cos(x * 0.02) * 15);
+      }
+      ctx.lineTo(w, h);
+      ctx.fill();
+
+      const cx = w * 0.68, cy = h * 0.5;
+      // Glowing Bagua circle
+      ctx.strokeStyle = 'rgba(245, 212, 122, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, 130, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 92, 0, Math.PI * 2); ctx.stroke();
+
+      for (const s of swords) {
+        const ang = s.a + t * 0.85;
+        const x = cx + Math.cos(ang) * s.r;
+        const y = cy + Math.sin(ang) * s.r * 0.55;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang + Math.PI / 2);
+        ctx.fillStyle = 'rgba(52, 245, 165, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(10, 0); ctx.lineTo(-5, -2); ctx.lineTo(-5, 2); ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      requestAnimationFrame(drawPreview);
+    }
+    drawPreview();
+
+    // Embed play inside stage
+    document.getElementById('btn-embed-play').addEventListener('click', () => {
+      const frame = document.getElementById('stage-frame');
+      frame.src = './play.html';
+      frame.style.display = 'block';
+      document.getElementById('stage-overlay').style.display = 'none';
+      frame.focus();
+    });
+
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+  </script>
+</body>
+</html>
