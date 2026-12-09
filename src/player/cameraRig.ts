@@ -42,18 +42,20 @@ export function stepPlayerRigMotion(
   inp: FrameInput,
   rig: PlayerRigState,
   modalOpen: boolean,
+  allowFlight: boolean,
   terrain: CultivationTerrain,
   onNadirLand: (pos: THREE.Vector3) => void,
   onJumpSpark: (pos: THREE.Vector3) => void,
   onDashSound: () => void
 ): void {
+  if (!allowFlight && rig.isFlying) rig.isFlying = false;
   if (!modalOpen) {
     rig.yaw -= inp.lookX;
     rig.pitch = Math.max(-1.15, Math.min(0.85, rig.pitch - inp.lookY));
 
-    if (inp.toggleFlightPressed) {
+    if (allowFlight && inp.toggleFlightPressed) {
       setFlightMode(rig, !rig.isFlying, onJumpSpark, onDashSound);
-    } else if (inp.jump) {
+    } else if (allowFlight && inp.jump) {
       const nowMs = performance.now();
       if (nowMs - rig.lastSpaceTime < 320) {
         setFlightMode(rig, !rig.isFlying, onJumpSpark, onDashSound);
@@ -172,19 +174,22 @@ export function updateCameraRig(
   mode: CameraMode,
   rig: PlayerRigState,
   camera: THREE.PerspectiveCamera,
-  terrain: CultivationTerrain
+  terrain: CultivationTerrain,
+  fovBoost = 0,
+  shakeBoost = 0
 ): void {
-  const wantFov = rig.isFlying ? (inp.sprint ? 74 : 66) : 62;
+  const wantFov = (rig.isFlying ? (inp.sprint ? 74 : 66) : 62) + fovBoost;
   if (Math.abs(camera.fov - wantFov) > 0.05) {
     camera.fov = THREE.MathUtils.lerp(camera.fov, wantFov, Math.min(1, realDt * 5));
     camera.updateProjectionMatrix();
   }
 
   rig.shake = Math.max(0, rig.shake - realDt * 1.8);
+  const totalShake = Math.max(rig.shake, shakeBoost);
   if (mode === 'first') {
     const eye = rig.playerPos.clone().add(new THREE.Vector3(0, rig.isFlying ? 1.9 : 1.72, 0));
-    if (rig.shake > 0) {
-      eye.add(new THREE.Vector3((Math.random() - 0.5) * rig.shake * 0.4, (Math.random() - 0.5) * rig.shake * 0.4, 0));
+    if (totalShake > 0) {
+      eye.add(new THREE.Vector3((Math.random() - 0.5) * totalShake * 0.4, (Math.random() - 0.5) * totalShake * 0.4, 0));
     }
     camera.position.copy(eye);
     camera.rotation.set(rig.pitch, rig.yaw, 0, 'YXZ');
@@ -218,9 +223,9 @@ export function updateCameraRig(
 
   rig.camCurrent.lerp(desired, 1 - Math.exp(-14 * realDt));
   const finalPos = rig.camCurrent.clone();
-  if (rig.shake > 0) {
-    finalPos.x += (Math.random() - 0.5) * rig.shake * 0.42;
-    finalPos.y += (Math.random() - 0.5) * rig.shake * 0.42;
+  if (totalShake > 0) {
+    finalPos.x += (Math.random() - 0.5) * totalShake * 0.42;
+    finalPos.y += (Math.random() - 0.5) * totalShake * 0.42;
   }
   camera.position.copy(finalPos);
   camera.lookAt(pivot.clone().addScaledVector(fwd, 12));

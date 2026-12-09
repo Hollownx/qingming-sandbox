@@ -43,76 +43,94 @@ export class MechaMaiden {
   private hairLagYaw = 0;
   private hairLagVel = 0;
 
-  constructor(scene: THREE.Scene) {
-    const texArmor = createMechaArmorTextures('#2ee59d', 'QM');
+  private isRival = false;
+
+  constructor(scene: THREE.Scene, theme: 'player' | 'rival' = 'player') {
+    this.isRival = theme === 'rival';
+    const baseHex = this.isRival ? '#fb7185' : '#2ee59d';
+    const texArmor = createMechaArmorTextures(baseHex, this.isRival ? 'RV' : 'QM');
     const faceTex = createAnimeFaceTexture();
     const laceTex = createSilkLaceTexture();
 
     this.armorMat = new THREE.MeshStandardMaterial({
-      color: 0xdbe5f0,
+      color: this.isRival ? 0x2c121b : 0x172236, // High-contrast Midnight Indigo / Obsidian Crimson
       map: texArmor.map,
       bumpMap: texArmor.bumpMap,
       bumpScale: 0.015,
-      emissive: 0x2ee59d,
+      emissive: this.isRival ? 0xf43f5e : 0x10b981,
       emissiveMap: texArmor.emissiveMap,
-      emissiveIntensity: 1.25,
-      metalness: 0.72,
-      roughness: 0.26,
+      emissiveIntensity: 0.52,
+      metalness: 0.78,
+      roughness: 0.28,
     });
     const darkTitanium = new THREE.MeshStandardMaterial({
-      color: 0x1a2433,
+      color: 0x121926,
       bumpMap: texArmor.bumpMap,
       bumpScale: 0.012,
-      metalness: 0.86,
-      roughness: 0.28,
+      metalness: 0.88,
+      roughness: 0.26,
+    });
+    const goldTrimMat = new THREE.MeshStandardMaterial({
+      color: this.isRival ? 0xf59e0b : 0xd9a426,
+      metalness: 0.90,
+      roughness: 0.22,
     });
     const silkSkirtMat = new THREE.MeshStandardMaterial({
       map: laceTex,
-      color: 0xe2e8f0,
-      metalness: 0.14,
-      roughness: 0.42,
+      color: this.isRival ? 0xffe4e6 : 0xf1f5f9,
+      metalness: 0.12,
+      roughness: 0.44,
       side: THREE.DoubleSide,
     });
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xf7ded0,
-      roughness: 0.62,
-      metalness: 0.02,
-    });
-    const faceMat = new THREE.MeshStandardMaterial({
-      map: faceTex,
-      roughness: 0.58,
-      metalness: 0.02,
-    });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7ded0, roughness: 0.62, metalness: 0.02 });
+    const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.58, metalness: 0.02 });
     const hairMat = new THREE.MeshStandardMaterial({
-      color: 0xdde7f5,
-      metalness: 0.24,
+      color: this.isRival ? 0x1f1422 : 0xd5e1f2,
+      metalness: 0.26,
       roughness: 0.34,
     });
+    const underHairMat = new THREE.MeshStandardMaterial({
+      color: this.isRival ? 0x9f1239 : 0x22304c, // Rich under-hair depth
+      metalness: 0.22,
+      roughness: 0.42,
+    });
     this.accentMat = new THREE.MeshStandardMaterial({
-      color: 0x67e8f9,
-      emissive: 0x2ee59d,
-      emissiveIntensity: 1.45,
-      metalness: 0.35,
-      roughness: 0.18,
+      color: this.isRival ? 0xfda4af : 0x5eead4,
+      emissive: this.isRival ? 0xf43f5e : 0x2ee59d,
+      emissiveIntensity: 0.85,
+      transparent: true,
+      opacity: 0.88,
+      metalness: 0.32,
+      roughness: 0.20,
     });
 
     this.bodyPivot.position.y = 0.94;
     this.root.add(this.bodyPivot);
 
-    // Sculpted anatomical torso + armored corset bodice + pleated silk skirt
+    // Sculpted torso + Indigo armored corset + Antique-Gold waist obi + Porcelain pleated skirt + Haori tails
     const torsoMesh = new THREE.Mesh(buildTorsoGeometry(), skinMat);
     torsoMesh.castShadow = true;
     const corsetMesh = new THREE.Mesh(buildArmorCorsetGeometry(), this.armorMat);
     corsetMesh.position.y = 0.08;
     corsetMesh.castShadow = true;
+    const obiRing = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.022, 8, 24), goldTrimMat);
+    obiRing.rotation.x = Math.PI * 0.5;
+    obiRing.position.y = 0.09;
+    obiRing.scale.set(1.08, 0.82, 1.0);
     const collarGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), this.accentMat);
     collarGem.position.set(0, 0.36, -0.11);
     const skirtMesh = new THREE.Mesh(buildPleatedSkirtGeometry(), silkSkirtMat);
     skirtMesh.position.y = -0.14;
     skirtMesh.castShadow = true;
-    this.bodyPivot.add(torsoMesh, corsetMesh, collarGem, skirtMesh);
+    const backTailL = new THREE.Mesh(buildWingFoilGeometry(0.42, 0.12), this.armorMat);
+    backTailL.position.set(-0.11, -0.02, 0.14);
+    backTailL.rotation.set(0.32, 0.2, 1.72);
+    const backTailR = new THREE.Mesh(buildWingFoilGeometry(0.42, 0.12), this.armorMat);
+    backTailR.position.set(0.11, -0.02, 0.14);
+    backTailR.rotation.set(0.32, -0.2, -1.72);
+    this.bodyPivot.add(torsoMesh, corsetMesh, obiRing, collarGem, skirtMesh, backTailL, backTailR);
 
-    // Trailing cyber-silk waist ribbons (secondary motion inertia)
+    // Trailing Antique-Gold & Silk waist ribbons (secondary inertia)
     for (const side of [-1, 1]) {
       const rib = new THREE.Mesh(
         buildHairStrandGeometry(
@@ -121,10 +139,10 @@ export class MechaMaiden {
             new THREE.Vector3(side * 0.22, -0.25, 0.26),
             new THREE.Vector3(side * 0.28, -0.62, 0.42),
           ],
-          0.032,
-          0.008
+          0.028,
+          0.007
         ),
-        silkSkirtMat
+        side > 0 ? this.armorMat : goldTrimMat
       );
       rib.castShadow = true;
       this.ribbons.push(rib);
@@ -146,17 +164,22 @@ export class MechaMaiden {
     headMesh.castShadow = true;
     this.headGroup.add(neck, headMesh);
 
-    // Crystal spiky tiara diadem
+    // Twin Gold-Jade Cyber Fox-Ear Vanes + Crown Tiara Diadem
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(buildTiaraBladeGeometry(0.145, 0.052), goldTrimMat);
+      ear.position.set(side * 0.105, 0.24, 0.02);
+      ear.rotation.z = side * -0.45;
+      ear.rotation.x = 0.18;
+      this.headGroup.add(ear);
+    }
     const crownGroup = new THREE.Group();
     crownGroup.position.set(0, 0.22, -0.02);
     for (const [x, y, z, rz, h, w] of [
       [0, 0.02, -0.09, 0, 0.14, 0.048],
       [-0.07, 0.01, -0.06, 0.42, 0.11, 0.038],
       [0.07, 0.01, -0.06, -0.42, 0.11, 0.038],
-      [-0.12, 0, -0.01, 0.72, 0.085, 0.032],
-      [0.12, 0, -0.01, -0.72, 0.085, 0.032],
     ]) {
-      const blade = new THREE.Mesh(buildTiaraBladeGeometry(h, w), this.armorMat);
+      const blade = new THREE.Mesh(buildTiaraBladeGeometry(h, w), goldTrimMat);
       blade.position.set(x, y, z);
       blade.rotation.z = rz;
       blade.rotation.x = -0.22;
@@ -189,9 +212,9 @@ export class MechaMaiden {
       this.headGroup.add(bang);
     }
 
-    for (let i = 0; i < 10; i++) {
-      const t = i / 9 - 0.5;
-      const len = 0.76 - Math.abs(t) * 0.24;
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11 - 0.5;
+      const len = 0.78 - Math.abs(t) * 0.22;
       const strand = new THREE.Mesh(
         buildHairStrandGeometry(
           [
@@ -199,10 +222,10 @@ export class MechaMaiden {
             new THREE.Vector3(t * 0.28, 0.12 - len * 0.45, 0.19 + (1 - Math.abs(t)) * 0.05),
             new THREE.Vector3(t * 0.34, 0.12 - len, 0.25 + (i % 2) * 0.05),
           ],
-          0.036,
+          0.035,
           0.005
         ),
-        hairMat
+        i % 3 === 1 ? underHairMat : hairMat
       );
       strand.castShadow = true;
       this.headGroup.add(strand);
@@ -233,10 +256,12 @@ export class MechaMaiden {
     gauntletR.castShadow = true;
     const gauntletVein = new THREE.Mesh(buildTiaraBladeGeometry(0.24, 0.026), this.accentMat);
     gauntletVein.position.set(0, -0.50, 0.068);
-    this.saberBlade = new THREE.Mesh(buildWingFoilGeometry(0.96, 0.065), this.accentMat);
+    const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.04, 0.05), goldTrimMat);
+    hilt.position.set(0, -0.50, -0.02);
+    this.saberBlade = new THREE.Mesh(buildWingFoilGeometry(0.92, 0.052), this.accentMat);
     this.saberBlade.position.set(0, -0.52, -0.04);
     this.saberBlade.rotation.y = Math.PI * 0.5;
-    this.armR.add(pauldronR, armRUpper, gauntletR, gauntletVein, this.saberBlade);
+    this.armR.add(pauldronR, armRUpper, gauntletR, gauntletVein, hilt, this.saberBlade);
     this.bodyPivot.add(this.armR);
 
     // Sculpted legs + cyber heeled boots
@@ -323,9 +348,9 @@ export class MechaMaiden {
     this.root.position.copy(playerFeetPos);
     this.root.rotation.set(0, yaw, flightBank, 'YXZ');
 
-    this.accentMat.color.set(accentHex);
-    this.accentMat.emissive.set(accentHex);
-    this.armorMat.emissive.set(accentHex);
+    this.accentMat.color.set(this.isRival ? '#fb7185' : accentHex);
+    this.accentMat.emissive.set(this.isRival ? '#f43f5e' : accentHex);
+    this.armorMat.emissive.set(this.isRival ? '#f43f5e' : accentHex);
 
     if (isCasting) this.castTimer = Math.max(this.castTimer, 0.15);
     else this.castTimer = Math.max(0, this.castTimer - dt);

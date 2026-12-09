@@ -10,6 +10,11 @@ export interface PioneerMechaRig {
   legR: THREE.Group;
   wingL: THREE.Group;
   wingR: THREE.Group;
+  pioneerCrest: THREE.Group;
+  pioneerRailguns: THREE.Group[];
+  whitePlate: THREE.MeshStandardMaterial;
+  darkFrame: THREE.MeshStandardMaterial;
+  goldTrim: THREE.MeshStandardMaterial;
   visorMat: THREE.MeshStandardMaterial;
   coreMat: THREE.MeshStandardMaterial;
 }
@@ -173,7 +178,8 @@ export function buildPioneerMechaRig(): PioneerMechaRig {
   );
   visor.position.set(0, 0.16, 0.72);
 
-  // Swept curved gold V-Fin crest
+  // Swept curved gold V-Fin crest (modular so Mahoraga & Ash King swap to Mask / Horned Crown)
+  const pioneerCrest = new THREE.Group();
   for (const side of [-1, 1]) {
     const vfin = new THREE.Mesh(
       extrudeSym([[0, 0], [side * 1.45, 0.82], [side * 1.55, 1.02], [side * 0.12, 0.22]], 0.08, 0.02),
@@ -181,16 +187,18 @@ export function buildPioneerMechaRig(): PioneerMechaRig {
     );
     vfin.position.set(0, 0.62, 0.72);
     vfin.rotation.y = side * -0.22;
-    headGroup.add(vfin);
+    pioneerCrest.add(vfin);
   }
   const sensorDome = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), coreMat);
   sensorDome.position.set(0, 0.92, 0.42);
-  headGroup.add(helm, faceMask, visor, sensorDome);
+  pioneerCrest.add(sensorDome);
+  headGroup.add(helm, faceMask, visor, pioneerCrest);
   root.add(headGroup);
 
   // --- Sculpted Shoulder Binders, Twin Railguns & Mechanical Arms ---
-  const armL = buildArmUnit(-2.35, -1, whitePlate, darkFrame, goldTrim, coreMat);
-  const armR = buildArmUnit(2.35, 1, whitePlate, darkFrame, goldTrim, coreMat);
+  const pioneerRailguns: THREE.Group[] = [];
+  const armL = buildArmUnit(-2.35, -1, whitePlate, darkFrame, goldTrim, coreMat, pioneerRailguns);
+  const armR = buildArmUnit(2.35, 1, whitePlate, darkFrame, goldTrim, coreMat, pioneerRailguns);
   root.add(armL, armR);
 
   // --- Digitigrade Armored Legs + Hydraulic Pistons + Split-Toe Feet ---
@@ -203,7 +211,10 @@ export function buildPioneerMechaRig(): PioneerMechaRig {
   const wingR = buildWingUnit(1, whitePlate, goldTrim, coreMat);
   root.add(wingL, wingR);
 
-  return { root, headGroup, armL, armR, legL, legR, wingL, wingR, visorMat, coreMat };
+  return {
+    root, headGroup, armL, armR, legL, legR, wingL, wingR,
+    pioneerCrest, pioneerRailguns, whitePlate, darkFrame, goldTrim, visorMat, coreMat,
+  };
 }
 
 function buildArmUnit(
@@ -212,7 +223,8 @@ function buildArmUnit(
   whiteMat: THREE.Material,
   darkMat: THREE.Material,
   goldMat: THREE.Material,
-  coreMat: THREE.Material
+  coreMat: THREE.Material,
+  railgunOut: THREE.Group[]
 ): THREE.Group {
   const group = new THREE.Group();
   group.position.set(x, 7.65, 0);
@@ -224,37 +236,33 @@ function buildArmUnit(
   );
   shroud.castShadow = true;
 
-  // Shoulder mounted stepped railgun
+  // Modular shoulder mounted railgun group
+  const railGroup = new THREE.Group();
   const barrel = new THREE.Mesh(buildRailgunBarrel(), darkMat);
   barrel.position.set(side * 0.45, 0.95, -0.8);
   const muzzleGlow = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 16), coreMat);
   muzzleGlow.position.set(side * 0.45, 0.95, 2.5);
+  railGroup.add(barrel, muzzleGlow);
+  railgunOut.push(railGroup);
 
-  const upper = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.46, 0.40, 1.9, 10),
-    darkMat
-  );
+  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.40, 1.9, 10), darkMat);
   upper.position.y = -1.45;
-
   const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.7, 10), goldMat);
   elbow.rotation.z = Math.PI * 0.5;
   elbow.position.y = -2.45;
-
-  // Tapered beveled mechanical forearm + energy wrist-blade
   const forearm = new THREE.Mesh(
     extrudeSym([[-0.48, 0], [-0.62, -1.6], [-0.40, -2.35], [0.40, -2.35], [0.62, -1.6], [0.48, 0]], 1.05, 0.07),
     whiteMat
   );
   forearm.position.y = -2.6;
   forearm.castShadow = true;
-
   const blade = new THREE.Mesh(
     extrudeSym([[0, 0], [side * 0.35, -0.9], [side * 0.14, -2.45], [0, -1.9]], 0.08, 0.02),
     coreMat
   );
   blade.position.set(side * 0.55, -3.1, 0.2);
 
-  group.add(shroud, barrel, muzzleGlow, upper, elbow, forearm, blade);
+  group.add(shroud, railGroup, upper, elbow, forearm, blade);
   return group;
 }
 

@@ -47,27 +47,27 @@ export class FlightSwordMount {
   constructor(scene: THREE.Scene) {
     const tex = createMechaArmorTextures('#34f5a5', 'QM-01');
     const bladeMat = new THREE.MeshStandardMaterial({
-      color: 0xdce6f2,
+      color: 0x1e293b,
       map: tex.map,
       bumpMap: tex.bumpMap,
       bumpScale: 0.02,
       emissive: 0x10b981,
       emissiveMap: tex.emissiveMap,
-      emissiveIntensity: 0.9,
-      metalness: 0.85,
-      roughness: 0.2,
+      emissiveIntensity: 0.72,
+      metalness: 0.88,
+      roughness: 0.22,
     });
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xeab308,
-      metalness: 0.9,
-      roughness: 0.2,
+      color: 0xe5b12e,
+      metalness: 0.90,
+      roughness: 0.20,
     });
     this.coreMat = new THREE.MeshStandardMaterial({
-      color: 0xa7f3d0,
-      emissive: 0x34f5a5,
-      emissiveIntensity: 1.85,
+      color: 0x5eead4,
+      emissive: 0x2ee59d,
+      emissiveIntensity: 1.05,
       metalness: 0.3,
-      roughness: 0.15,
+      roughness: 0.16,
     });
 
     // Main 3.2m broadsword blade oriented along -Z (pointing forward)
@@ -180,7 +180,7 @@ export class FlightSwordMount {
       (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 * this.appear;
 
       this.tmpWorld.copy(r.emitter).applyMatrix4(this.root.matrixWorld);
-      if (justAppeared) {
+      if (justAppeared || r.history[0].distanceTo(this.tmpWorld) > 4.5) {
         for (const h of r.history) h.copy(this.tmpWorld);
       } else {
         r.history.pop();
@@ -194,7 +194,7 @@ export class FlightSwordMount {
         this.tangent.copy(cur).sub(next);
         if (this.tangent.lengthSq() < 1e-6) this.tangent.set(0, 0, 1);
         this.side.crossVectors(this.tangent, this.upVec).normalize();
-        const w = (1 - s / TRAIL_SEGS) * 0.14 * this.appear;
+        const w = (1 - s / TRAIL_SEGS) * 0.075 * this.appear;
         const base = s * 6;
         arr[base + 0] = cur.x + this.side.x * w;
         arr[base + 1] = cur.y + this.side.y * w;

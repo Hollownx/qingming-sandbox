@@ -20,9 +20,9 @@ export interface FrameInput {
   toggleBossPressed: boolean;
   toggleHandsPressed: boolean;
   toggleViewPressed: boolean;
-  toggleGuidePressed: boolean;
   toggleMutePressed: boolean;
-  selectIndex: number | null;
+  pausePressed: boolean;
+  selectSlot: number | null;
   wheelStep: number;
 }
 
@@ -89,15 +89,10 @@ export class InputController {
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
 
-    const keyCodes = [
-      'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5',
-      'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0',
-      'KeyT', 'KeyQ', 'KeyF', 'KeyZ', 'KeyX', 'KeyU', 'KeyN',
-    ];
-    let selectIndex: number | null = null;
-    for (let i = 0; i < keyCodes.length; i++) {
-      if (this.pressed.has(keyCodes[i])) {
-        selectIndex = i;
+    let selectSlot: number | null = null;
+    for (let i = 1; i <= 9; i++) {
+      if (this.pressed.has(`Digit${i}`)) {
+        selectSlot = i - 1;
         break;
       }
     }
@@ -126,11 +121,11 @@ export class InputController {
       toggleTimePressed: this.pressed.has('KeyT'),
       toggleBookPressed: this.pressed.has('Tab'),
       toggleBossPressed: this.pressed.has('KeyB'),
-      toggleHandsPressed: this.pressed.has('KeyG'),
+      toggleHandsPressed: this.pressed.has('KeyH'),
       toggleViewPressed: this.pressed.has('KeyV'),
-      toggleGuidePressed: this.pressed.has('KeyH'),
       toggleMutePressed: this.pressed.has('KeyM'),
-      selectIndex,
+      pausePressed: this.pressed.has('KeyP') || this.pressed.has('Escape'),
+      selectSlot,
       wheelStep: this.wheel,
     };
 
@@ -139,5 +134,9 @@ export class InputController {
     this.wheel = 0;
     this.pressed.clear();
     return out;
+  }
+
+  clearPressed(): void {
+    this.pressed.clear();
   }
 }

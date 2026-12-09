@@ -2,17 +2,15 @@ import * as THREE from 'three';
 import { HALF_WORLD, WATER_LEVEL, WORLD_SIZE } from './terrain';
 
 const FLOWER_PALETTE = [
-  new THREE.Color('#3b6cf6'), // cobalt cornflower
-  new THREE.Color('#3b6cf6'),
-  new THREE.Color('#f8fafc'), // white daisy
-  new THREE.Color('#a78bfa'), // lavender
-  new THREE.Color('#e5484d'), // scarlet poppy
+  new THREE.Color('#60a5fa'), // sky cornflower
+  new THREE.Color('#f472b6'), // sakura rose
+  new THREE.Color('#fef08a'), // marigold gold
+  new THREE.Color('#f8fafc'), // daisy cream
+  new THREE.Color('#c084fc'), // violet aster
 ];
 
 /**
- * Sunlit Ghibli Meadow Grass & Clustered Wildflower Patches:
- * - Dense wind-rippling blades clearing the winding dirt footpath
- * - 2,600 clustered wildflowers (cobalt blue, daisy white, lavender, scarlet poppy)
+ * Sunlit Meadow Grass & 3D Wildflower Cup Blossoms (replaces flat polka-dot circles).
  */
 export class GrassField {
   readonly mesh: THREE.Mesh;
@@ -31,13 +29,7 @@ export class GrassField {
     heightAt: (x: number, z: number) => number,
     stateTex: THREE.DataTexture
   ) {
-    const pos = [
-      -0.048, 0, 0,
-      0.048, 0, 0,
-      -0.032, 0.36, 0,
-      0.032, 0.36, 0,
-      0, 0.76, 0,
-    ];
+    const pos = [-0.048, 0, 0, 0.048, 0, 0, -0.032, 0.38, 0, 0.032, 0.38, 0, 0, 0.80, 0];
     const idx = [0, 1, 2, 1, 3, 2, 2, 3, 4];
 
     const geo = new THREE.InstancedBufferGeometry();
@@ -94,7 +86,7 @@ export class GrassField {
 
         void main() {
           float h = position.y;
-          vH = h / 0.76;
+          vH = h / 0.80;
           vTint = aSeed.z;
           vec2 uv = (aOffset.xz + uHalf) * uInvSize;
           vSt = texture2D(uState, clamp(uv, 0.001, 0.999));
@@ -118,8 +110,7 @@ export class GrassField {
             p.y *= 1.0 - 0.35 * (1.0 - dp / 2.2);
           }
 
-          vec3 world = aOffset + p;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(aOffset + p, 1.0);
         }
       `,
       fragmentShader: /* glsl */ `
@@ -128,9 +119,9 @@ export class GrassField {
         varying float vTint;
 
         void main() {
-          vec3 root = vec3(0.09, 0.30, 0.11);
-          vec3 tip = mix(vec3(0.32, 0.72, 0.20), vec3(0.58, 0.84, 0.26), vTint);
-          vec3 col = mix(root, tip, vH);
+          vec3 root = vec3(0.08, 0.28, 0.12);
+          vec3 tip = mix(vec3(0.30, 0.70, 0.22), vec3(0.64, 0.86, 0.28), vTint);
+          vec3 col = mix(root, tip, pow(vH, 0.85));
           col = mix(col, vec3(0.08, 0.07, 0.06), vSt.r);
           col = mix(col, vec3(0.75, 0.92, 1.0), vSt.g * 0.85);
           col += vec3(1.4, 0.42, 0.05) * vSt.b * vH;
@@ -143,33 +134,34 @@ export class GrassField {
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
 
-    // Clustered Meadow Wildflowers (2,600 blossoms grouped naturally in meadow beds)
-    const fMax = 2600;
-    const flowerGeo = new THREE.CircleGeometry(0.14, 5);
-    flowerGeo.rotateX(-Math.PI * 0.42);
+    // 3D Sculpted 5-petal cupped wildflower blossoms (delicate scale, natural sunlit pasture)
+    const fMax = 1800;
+    const flowerGeo = new THREE.ConeGeometry(0.09, 0.075, 5, 1, true);
+    flowerGeo.rotateX(Math.PI);
+    flowerGeo.translate(0, 0.04, 0);
     const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this.flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, fMax);
     this.flowers.frustumCulled = false;
 
     const dummy = new THREE.Object3D();
     let fCount = 0;
-    const beds = 72;
+    const beds = 64;
     for (let b = 0; b < beds && fCount < fMax; b++) {
-      const bx = (Math.random() - 0.5) * 76;
-      const bz = -24 + Math.random() * 62;
+      const bx = (Math.random() - 0.5) * 78;
+      const bz = -24 + Math.random() * 64;
       const col = FLOWER_PALETTE[b % FLOWER_PALETTE.length];
-      const perBed = 24 + Math.floor(Math.random() * 24);
+      const perBed = 18 + Math.floor(Math.random() * 18);
       for (let k = 0; k < perBed && fCount < fMax; k++) {
-        const x = bx + (Math.random() - 0.5) * 6.5;
-        const z = bz + (Math.random() - 0.5) * 6.5;
+        const x = bx + (Math.random() - 0.5) * 5.8;
+        const z = bz + (Math.random() - 0.5) * 5.8;
         const y = heightAt(x, z);
         if (y < WATER_LEVEL + 0.22) continue;
         const pathD = Math.abs(x - Math.sin(z * 0.08) * 3.0);
-        if (pathD < 1.9 && z > -28 && z < 27) continue;
+        if (pathD < 2.2 && z > -28 && z < 28) continue;
 
-        dummy.position.set(x, y + 0.28 + Math.random() * 0.16, z);
+        dummy.position.set(x, y + 0.34 + Math.random() * 0.16, z);
         dummy.rotation.set((Math.random() - 0.5) * 0.35, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.35);
-        dummy.scale.setScalar(0.75 + Math.random() * 0.65);
+        dummy.scale.setScalar(0.68 + Math.random() * 0.5);
         dummy.updateMatrix();
         this.flowers.setMatrixAt(fCount, dummy.matrix);
         this.flowers.setColorAt(fCount, col);

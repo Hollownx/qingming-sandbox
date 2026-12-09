@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import type { BossId, SectId } from '../types';
+import type { BossId, Difficulty, SectId } from '../types';
 import { RigidWorld } from '../physics/rigid';
 import { VfxSystem } from '../vfx/particles';
 import { CultivationTerrain } from '../world/terrain';
-import { applyBossTheme, BOSS_ROSTER, buildDharmaWheelMesh } from './bossVariants';
+import { applyBossTheme, BOSS_ROSTER, buildDharmaWheelMesh, createBossBeamMeshes, createBossOrbMesh, DIFFICULTY_SCALE } from './bossVariants';
+import { animateBossKit, buildBossModelKits, type BossModelKits } from './bossModels';
 import { buildPioneerMechaRig, type PioneerMechaRig } from './pioneerMesh';
+import { feelBus } from '../feel/bus';
 
 interface BossOrb {
   mesh: THREE.Mesh;
@@ -21,6 +23,7 @@ interface BossOrb {
 export class DemonGuardian {
   readonly root: THREE.Group;
   private rig: PioneerMechaRig;
+  private kits: BossModelKits;
   private dharmaWheel: THREE.Group;
   private wheelAngle = 0;
   private wheelTargetAngle = 0;
@@ -32,9 +35,15 @@ export class DemonGuardian {
   posture = 600;
   maxPosture = 600;
   phaseText = BOSS_ROSTER.pioneer.titlePhase;
+  postureState: '' | 'hot' | 'broke' = '';
   active = false;
+  allyMode = false;
+  difficulty: Difficulty = 'normal';
   adaptedSect: SectId | null = null;
   private sectAcc: Record<SectId, number> = { sword: 0, thunder: 0, elements: 0, karma: 0 };
+  private baseCoreEmissive = 0.85;
+  damageFilter?: (raw: number, hp: number, maxHp: number) => { dmg: number; phaseChanged: boolean; newPhaseIdx: number };
+  onDefeated?: (bossId: BossId) => void;
 
   private headGroup: THREE.Group;
   private armL: THREE.Group;
@@ -64,6 +73,7 @@ export class DemonGuardian {
 
   constructor(private scene: THREE.Scene) {
     this.rig = buildPioneerMechaRig();
+    this.kits = buildBossModelKits(this.rig);
     this.root = this.rig.root;
     this.headGroup = this.rig.headGroup;
     this.armL = this.rig.armL;
@@ -75,68 +85,60 @@ export class DemonGuardian {
 
     this.dharmaWheel = buildDharmaWheelMesh();
     this.root.add(this.dharmaWheel);
-
-    const ringGeo = new THREE.RingGeometry(0.8, 1.4, 36);
-    ringGeo.rotateX(-Math.PI / 2);
-    this.shockRing = new THREE.Mesh(
-      ringGeo,
-      new THREE.MeshBasicMaterial({ color: 0x34f5a5, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-    );
-    this.shockRing.visible = false;
-    scene.add(this.shockRing);
-
-    // Diagonal Emerald Orbital Beam with white-hot core (HDR) + emerald plasma sleeve
-    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true);
-    unitCyl.translate(0, 0.5, 0);
-    unitCyl.rotateX(Math.PI / 2);
-    this.beamCore = new THREE.Mesh(
-      unitCyl,
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98 })
-    );
-    this.beamGlow = new THREE.Mesh(
-      unitCyl,
-      new THREE.MeshBasicMaterial({
-        color: 0x10b981,
-        transparent: true,
-        opacity: 0.48,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.beamWarning = new THREE.Mesh(
-      unitCyl,
-      new THREE.MeshBasicMaterial({ color: 0xff2a4b, transparent: true, opacity: 0.55, depthWrite: false })
-    );
-    this.beamGroup.add(this.beamGlow, this.beamCore, this.beamWarning);
-    this.beamGroup.visible = false;
-    scene.add(this.beamGroup);
-
+    const fx = createBossBeamMeshes();
+    this.shockRing = fx.shockRing;
+    this.beamGroup = fx.group;
+    this.beamCore = fx.core;
+    this.beamGlow = fx.glow;
+    this.beamWarning = fx.warning;
+    scene.add(this.shockRing, this.beamGroup, this.root);
     this.root.visible = false;
-    scene.add(this.root);
   }
 
   setPreviewPose(heightAt: (x: number, z: number) => number, bossId: BossId = this.bossId): void {
     this.bossId = bossId;
-    applyBossTheme(this.rig, this.dharmaWheel, bossId);
+    applyBossTheme(this.rig, this.dharmaWheel, bossId, this.kits);
     this.root.position.set(0, heightAt(0, -26), -26);
     this.root.rotation.y = 0;
     this.root.visible = true;
   }
 
-  spawnOrReset(heightAt: (x: number, z: number) => number, bossId: BossId = this.bossId): void {
+  setTimeStopRim(active: boolean): void {
+    if (!this.active) return;
+    const p = BOSS_ROSTER[this.bossId];
+    this.rig.coreMat.emissive.set(active ? p.rimHex : p.coreHex);
+    this.rig.coreMat.emissiveIntensity = active ? 2.4 : this.baseCoreEmissive;
+  }
+
+  hide(): void {
+    this.active = false;
+    this.allyMode = false;
+    this.root.visible = false;
+    this.beamGroup.visible = false;
+    this.shockRing.visible = false;
+    feelBus.emit('peril', null);
+    for (const o of this.orbs) this.scene.remove(o.mesh);
+    this.orbs = [];
+  }
+
+  spawnOrReset(heightAt: (x: number, z: number) => number, bossId: BossId = this.bossId, difficulty: Difficulty = 'normal', ally = false): void {
     const profile = BOSS_ROSTER[bossId];
+    const scale = bossId === 'pioneer' ? DIFFICULTY_SCALE[difficulty] : DIFFICULTY_SCALE.normal;
     this.bossId = bossId;
-    this.bossName = profile.name;
-    this.maxHp = profile.maxHp;
-    this.hp = profile.maxHp;
+    this.difficulty = difficulty;
+    this.allyMode = ally;
+    this.bossName = ally ? `护法神将 · ${profile.name}` : profile.name;
+    this.maxHp = Math.round(profile.maxHp * scale.hp);
+    this.hp = this.maxHp;
     this.maxPosture = profile.maxPosture;
     this.posture = profile.maxPosture;
+    this.postureState = '';
     this.adaptedSect = null;
     this.sectAcc = { sword: 0, thunder: 0, elements: 0, karma: 0 };
     this.wheelAngle = 0;
     this.wheelTargetAngle = 0;
 
-    applyBossTheme(this.rig, this.dharmaWheel, bossId);
+    applyBossTheme(this.rig, this.dharmaWheel, bossId, this.kits);
     (this.beamGlow.material as THREE.MeshBasicMaterial).color.set(profile.beamHex);
     (this.shockRing.material as THREE.MeshBasicMaterial).color.set(profile.coreHex);
 
@@ -148,62 +150,101 @@ export class DemonGuardian {
     this.state = 'chase';
     this.atkCooldown = 1.6;
     this.beamGroup.visible = false;
-    this.phaseText = profile.titlePhase;
+    this.phaseText = ally ? '契约显圣 · 护法降魔' : profile.titlePhase;
     for (const o of this.orbs) this.scene.remove(o.mesh);
     this.orbs = [];
+
+    if (!ally) {
+      feelBus.emit('hud:hush', { s: 1.5 });
+      feelBus.emit('boss:card', { bossId, name: profile.name, epithet: profile.subtitle, line: profile.introLine });
+    }
   }
 
   takeDamage(pos: THREE.Vector3, amount: number, vfx: VfxSystem, sect: SectId = 'sword'): void {
-    if (!this.active) return;
+    if (!this.active || this.allyMode) return;
     const center = this.root.position.clone().add(new THREE.Vector3(0, 6, 0));
     if (pos.distanceTo(center) > 8.5) return;
 
     let dmg = amount;
     if (this.bossId === 'mahoraga') {
       if (this.adaptedSect === sect && this.state !== 'stun') {
-        dmg *= 0.4;
+        dmg *= 0.38;
       } else {
         this.sectAcc[sect] += amount;
         if (this.sectAcc[sect] >= 320 && this.adaptedSect !== sect) {
           this.adaptedSect = sect;
           this.sectAcc[sect] = 0;
           this.wheelTargetAngle += Math.PI * 0.25;
+          this.hp = Math.min(this.maxHp, this.hp + 75);
           this.phaseText = `法轮旋转 · 已适应[${sect}]！`;
-          this.onCallout?.('法轮旋转 · 已适应当前流派！请切换神通', '#fde047');
+          this.onCallout?.('☸️ 法轮旋转 · 已适应当前流派！请切换神通', '#fde047');
         }
       }
     }
 
+    if (this.state === 'beamPrep' && dmg >= 140) {
+      feelBus.emit('verdictBroken', { pos: center.clone() });
+      feelBus.emit('opening', { duration: 8, reason: '打断终极吟唱' });
+      this.state = 'stun';
+      this.timer = 3.6;
+      this.beamGroup.visible = false;
+      feelBus.emit('peril', null);
+      this.phaseText = '咏唱击破 · 核心门户大开！';
+    }
+
     if (this.state === 'stun') dmg *= 1.45;
+    if (this.damageFilter) {
+      const res = this.damageFilter(dmg, this.hp, this.maxHp);
+      dmg = res.dmg;
+      if (res.phaseChanged) {
+        const prof = BOSS_ROSTER[this.bossId];
+        this.phaseText = prof.epithets[Math.min(2, res.newPhaseIdx)];
+        const line = prof.phaseLines[Math.min(1, res.newPhaseIdx - 1)];
+        feelBus.emit('boss:say', { text: line, color: prof.coreHex });
+      }
+    }
+
     this.hp = Math.max(0, this.hp - dmg);
-    this.posture = Math.max(0, this.posture - dmg * 0.45);
+    this.posture = Math.max(0, this.posture - dmg * 0.48);
+    this.postureState = this.posture < this.maxPosture * 0.28 ? 'hot' : '';
+    feelBus.emit('hit', { pos: pos.clone(), dmg, heavy: dmg >= 120, color: BOSS_ROSTER[this.bossId].coreHex });
     vfx.burst(pos, '#38bdf8', 14, 7);
 
     if (this.posture <= 0 && this.state !== 'stun' && this.hp > 0) {
       this.state = 'stun';
-      this.timer = 3.2;
+      this.timer = 3.6;
       this.beamGroup.visible = false;
+      feelBus.emit('peril', null);
+      if (this.bossId === 'mahoraga' && this.adaptedSect) {
+        feelBus.emit('wheelJam', { pos: center.clone() });
+      }
       this.adaptedSect = null;
       this.posture = this.maxPosture;
-      this.hp = Math.max(0, this.hp - 180);
+      this.postureState = 'broke';
+      this.hp = Math.max(0, this.hp - Math.min(180, this.hp * 0.08));
       this.phaseText = '架势崩解 · 核心裸露！';
-      this.onCallout?.('⚡ 架势崩解！全神通破防暴击', '#f59e0b');
+      feelBus.emit('posture:break', { bossId: this.bossId, pos: center.clone() });
+      this.onCallout?.('⚡ 架势崩解！绝技窗口已开启', '#f59e0b');
       this.onImpact?.(center, '#f59e0b', 2.2);
     }
 
     if (this.hp <= 0) {
       this.active = false;
       this.beamGroup.visible = false;
+      feelBus.emit('peril', null);
+      const prof = BOSS_ROSTER[this.bossId];
       this.phaseText = '神躯 核心崩解';
+      feelBus.emit('boss:fallen', { text: prof.fallenText, victory: true });
       this.onCallout?.(`🏆 斩灭 ${this.bossName}！`, '#34f5a5');
       vfx.burst(center, '#34f5a5', 70, 19);
       this.onImpact?.(center, '#ff4d6d', 2.6);
       this.root.visible = false;
+      this.onDefeated?.(this.bossId);
     }
   }
 
-  tryCutOrbsNear(center: THREE.Vector3, radius: number, vfx: VfxSystem): boolean {
-    let hit = false;
+  tryCutOrbsNear(center: THREE.Vector3, radius: number, vfx: VfxSystem): number {
+    let cuts = 0;
     for (const o of this.orbs) {
       if (!o.alive) continue;
       if (o.pos.distanceTo(center) < radius + 1.5) {
@@ -215,10 +256,10 @@ export class DemonGuardian {
         this.phaseText = '斩落星核 · 机甲硬直！';
         this.state = 'stun';
         this.timer = 1.8;
-        hit = true;
+        cuts++;
       }
     }
-    return hit;
+    return cuts;
   }
 
   private positionBeam(start: THREE.Vector3, end: THREE.Vector3, radius: number, isWarning: boolean): void {
@@ -250,13 +291,15 @@ export class DemonGuardian {
     if (!this.active) return;
 
     const hpFrac = this.hp / this.maxHp;
-    const baseSpd = BOSS_ROSTER[this.bossId].speedMult;
+    const diffScale = this.bossId === 'pioneer' ? DIFFICULTY_SCALE[this.difficulty] : DIFFICULTY_SCALE.normal;
+    const baseSpd = BOSS_ROSTER[this.bossId].speedMult * diffScale.spd;
     const speedMult = (hpFrac < 0.35 ? 1.55 : hpFrac < 0.7 ? 1.25 : 1.0) * baseSpd;
 
     if (this.dharmaWheel.visible) {
       this.wheelAngle = THREE.MathUtils.lerp(this.wheelAngle, this.wheelTargetAngle, Math.min(1, dt * 7));
       this.dharmaWheel.rotation.z = this.wheelAngle + Math.sin(elapsed * 1.2) * 0.04;
     }
+    animateBossKit(this.kits, this.bossId, elapsed);
 
     const toPlayer = new THREE.Vector3(playerPos.x - this.root.position.x, 0, playerPos.z - this.root.position.z);
     const dist = toPlayer.length();
@@ -275,13 +318,20 @@ export class DemonGuardian {
     this.atkCooldown -= dt * speedMult;
     this.beamHitCooldown = Math.max(0, this.beamHitCooldown - dt);
 
+    if (this.state === 'beamPrep') {
+      feelBus.emit('peril', { pos: this.root.position.clone().add(new THREE.Vector3(0, 7.6, 0)), eta: Math.max(0, this.timer) });
+    } else if (this.state !== 'windup') {
+      feelBus.emit('peril', null);
+    }
+
     if (this.state === 'stun') {
       this.beamGroup.visible = false;
       this.armL.rotation.x = 0.45;
       this.armR.rotation.x = 0.45;
       if (this.timer <= 0) {
         this.state = 'chase';
-        this.phaseText = '先驱零式 · 全功率索敌';
+        this.postureState = '';
+        this.phaseText = BOSS_ROSTER[this.bossId].titlePhase;
       }
     } else if (this.state === 'chase') {
       this.beamGroup.visible = false;
@@ -296,7 +346,7 @@ export class DemonGuardian {
         this.armR.rotation.x = Math.sin(elapsed * 7) * 0.28;
       }
 
-      if (this.atkCooldown <= 0) {
+      if (this.atkCooldown <= 0 && !this.allyMode) {
         const roll = Math.random();
         if (dist < 14 && roll < 0.38) {
           this.state = 'windup';
@@ -334,7 +384,8 @@ export class DemonGuardian {
         this.shockRing.visible = true;
         if (playerPos.distanceTo(slamPos) < 9.5) {
           const mult = playerShielding ? 0.25 : 1;
-          onDamagePlayer(22 * mult, toPlayer.normalize().multiplyScalar(14 * mult).setY(6));
+          if (playerShielding) feelBus.emit('deflect', { pos: slamPos.clone() });
+          onDamagePlayer(22 * diffScale.dmg * mult, toPlayer.normalize().multiplyScalar(14 * mult).setY(6));
         }
         this.atkCooldown = 1.8;
       }
@@ -368,7 +419,8 @@ export class DemonGuardian {
         const closest = new THREE.Line3(this.beamStart, impact).closestPointToPoint(playerPos, true, new THREE.Vector3());
         if (closest.distanceTo(playerPos) < 2.2) {
           const mult = playerShielding ? 0.22 : 1;
-          onDamagePlayer(11 * mult, toPlayer.normalize().multiplyScalar(9 * mult).setY(4));
+          if (playerShielding) feelBus.emit('deflect', { pos: impact.clone() });
+          onDamagePlayer(11 * diffScale.dmg * mult, toPlayer.normalize().multiplyScalar(9 * mult).setY(4));
         }
       }
 
@@ -411,7 +463,8 @@ export class DemonGuardian {
         vfx.burst(o.pos, '#ff3366', 36, 12);
         this.onImpact?.(o.pos, '#ff4d6d', 1.45);
         if (o.pos.distanceTo(playerPos) < 4.8) {
-          onDamagePlayer(18 * mult, o.vel.clone().normalize().multiplyScalar(11 * mult).setY(5));
+          if (playerShielding) feelBus.emit('deflect', { pos: o.pos.clone() });
+          onDamagePlayer(18 * diffScale.dmg * mult, o.vel.clone().normalize().multiplyScalar(11 * mult).setY(5));
         }
       }
     }
@@ -419,17 +472,7 @@ export class DemonGuardian {
   }
 
   private spawnOrb(playerPos: THREE.Vector3): void {
-    // Complementary crimson core orb framed inside a bright white inner flash
-    const orb = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.65, 1),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    const shell = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.12, 1),
-      new THREE.MeshBasicMaterial({ color: 0xff2a4b, transparent: true, opacity: 0.72, wireframe: true })
-    );
-    orb.add(core, shell);
+    const orb = createBossOrbMesh();
     const start = this.root.position.clone().add(new THREE.Vector3(0, 8.6, 0));
     orb.position.copy(start);
     this.scene.add(orb);

@@ -3,11 +3,11 @@ import type { BlockSpec, WeldSpec } from '../types';
 import { RigidWorld } from '../physics/rigid';
 
 /**
- * 构建可破坏的中式宗门建筑群：
- * 1. 青石镇岳塔（五层八角/方塔，-18, -12）
- * 2. 歇山飞檐亭（16, -8）
- * 3. 宗门石牌坊（0, -26）
- * 4. 论剑台石柱群（0, 8）
+ * Destructible Xianxia Sect Architecture (sightline-cleared courtyard):
+ * 1. 青冥镇岳五层古塔 (-20, -10) with stepped upturned eaves & golden spire
+ * 2. 飞檐望月凉亭 (18, -8) with vermilion columns & tiered slate-tile roof
+ * 3. 青冥山门牌坊 (0, -19) framing the northern sacred Boss arena
+ * (Removed foreground blocks around (0, 8) that obscured the 3rd-person view!)
  */
 export function buildSectStructures(
   heightAt: (x: number, z: number) => number
@@ -16,208 +16,104 @@ export function buildSectStructures(
   const welds: WeldSpec[] = [];
 
   const addBlock = (b: BlockSpec): number => {
-    const idx = blocks.length;
     blocks.push(b);
-    return idx;
+    return blocks.length - 1;
   };
-
   const link = (a: number, b: number, strength = 14): void => {
     welds.push({ a, b, strength });
   };
 
-  // --- 1. 青石镇岳塔（五层古塔，可逐层打穿或整体斩断） ---
+  // Helper: 2-step upturned Xianxia eave crown (main deck + flared upper ridge)
+  const addUpturnedRoof = (cx: number, y: number, cz: number, r: number, supportIds: number[]): number => {
+    const lower = addBlock({ pos: [cx, y + 0.18, cz], half: [r + 0.9, 0.18, r + 0.9], color: '#1e3a44', kind: 'tile' });
+    const upper = addBlock({ pos: [cx, y + 0.48, cz], half: [r + 0.25, 0.14, r + 0.25], color: '#2b4f5c', kind: 'tile' });
+    for (const s of supportIds) link(s, lower, 15);
+    link(lower, upper, 14);
+    return upper;
+  };
+
+  // --- 1. 青冥镇岳塔 (-20, -10) ---
   {
-    const cx = -18, cz = -12;
-    const baseY = heightAt(cx, cz);
-    const tierHeights = [2.4, 2.1, 1.85, 1.6, 1.4];
-    let prevPillars: number[] = [];
-    let curY = baseY;
-
-    // 基座石台
-    const baseId = addBlock({
-      pos: [cx, curY + 0.45, cz],
-      half: [3.4, 0.45, 3.4],
-      color: '#6b6f75',
-      kind: 'stone',
-      fixed: true,
-      label: 'pagoda-base',
-    });
+    const cx = -20, cz = -10;
+    let curY = heightAt(cx, cz);
+    const baseId = addBlock({ pos: [cx, curY + 0.45, cz], half: [3.6, 0.45, 3.6], color: '#6b7280', kind: 'stone', fixed: true });
     curY += 0.9;
+    let prevPillars: number[] = [];
 
+    const tierHeights = [2.4, 2.05, 1.8, 1.55, 1.35];
     for (let t = 0; t < tierHeights.length; t++) {
       const th = tierHeights[t];
-      const r = 2.4 - t * 0.34;
+      const r = 2.45 - t * 0.34;
+      const coreWall = addBlock({ pos: [cx, curY + th * 0.5, cz], half: [r * 0.68, th * 0.48, r * 0.68], color: '#e5dfd3', kind: 'stone' });
       const pillars: number[] = [];
-      const offsets: [number, number][] = [
-        [-r, -r], [r, -r], [r, r], [-r, r],
-      ];
-      for (const [ox, oz] of offsets) {
-        const pid = addBlock({
-          pos: [cx + ox, curY + th * 0.5, cz + oz],
-          half: [0.34, th * 0.5, 0.34],
-          color: t % 2 === 0 ? '#a84132' : '#7f848c',
-          kind: t % 2 === 0 ? 'wood' : 'stone',
-        });
+      for (const [ox, oz] of [[-r, -r], [r, -r], [r, r], [-r, r]]) {
+        const pid = addBlock({ pos: [cx + ox, curY + th * 0.5, cz + oz], half: [0.30, th * 0.5, 0.30], color: '#9f2a22', kind: 'wood' });
         pillars.push(pid);
-        if (t === 0) link(baseId, pid, 18);
+        link(t === 0 ? baseId : coreWall, pid, 16);
       }
-      // 链接上一层飞檐或柱子
       if (prevPillars.length === 4) {
         for (let k = 0; k < 4; k++) link(prevPillars[k], pillars[k], 14);
       }
-
-      // 该层挑檐青瓦顶
-      const roofY = curY + th + 0.22;
-      const roof = addBlock({
-        pos: [cx, roofY, cz],
-        half: [r + 0.95, 0.22, r + 0.95],
-        color: '#2a454d',
-        kind: 'tile',
-      });
-      for (const pid of pillars) link(pid, roof, 15);
-
+      const upperRoof = addUpturnedRoof(cx, curY + th, cz, r, [...pillars, coreWall]);
       prevPillars = pillars;
-      curY = roofY + 0.22;
+      curY += th + 0.62;
+      if (t === tierHeights.length - 1) {
+        const spire = addBlock({ pos: [cx, curY + 0.8, cz], half: [0.34, 0.8, 0.34], color: '#eab308', kind: 'gold' });
+        link(upperRoof, spire, 12);
+      }
     }
-
-    // 塔顶金色宝珠刹
-    const spire = addBlock({
-      pos: [cx, curY + 0.85, cz],
-      half: [0.38, 0.85, 0.38],
-      color: '#f2c14e',
-      kind: 'gold',
-    });
-    if (prevPillars.length) link(prevPillars[0], spire, 12);
   }
 
-  // --- 2. 歇山飞檐凉亭（东侧，16, -8） ---
+  // --- 2. 飞檐望月凉亭 (18, -8) ---
   {
-    const cx = 16, cz = -8;
+    const cx = 18, cz = -8;
     const baseY = heightAt(cx, cz);
-    const plat = addBlock({
-      pos: [cx, baseY + 0.3, cz],
-      half: [3.2, 0.3, 3.2],
-      color: '#888a8f',
-      kind: 'stone',
-      fixed: true,
-    });
-    const py = baseY + 0.6;
+    const plat = addBlock({ pos: [cx, baseY + 0.32, cz], half: [3.4, 0.32, 3.4], color: '#7b8088', kind: 'stone', fixed: true });
+    const py = baseY + 0.64;
     const pillars: number[] = [];
     for (const [ox, oz] of [[-2.1, -2.1], [2.1, -2.1], [2.1, 2.1], [-2.1, 2.1]]) {
-      const p = addBlock({
-        pos: [cx + ox, py + 1.6, cz + oz],
-        half: [0.24, 1.6, 0.24],
-        color: '#9e3326',
-        kind: 'wood',
-      });
+      const p = addBlock({ pos: [cx + ox, py + 1.65, cz + oz], half: [0.22, 1.65, 0.22], color: '#a32820', kind: 'wood' });
       link(plat, p, 12);
       pillars.push(p);
     }
-    const eave = addBlock({
-      pos: [cx, py + 3.45, cz],
-      half: [3.2, 0.25, 3.2],
-      color: '#27434a',
-      kind: 'tile',
-    });
-    const cap = addBlock({
-      pos: [cx, py + 4.05, cz],
-      half: [1.8, 0.35, 1.8],
-      color: '#345861',
-      kind: 'tile',
-    });
-    for (const p of pillars) link(p, eave, 12);
-    link(eave, cap, 10);
+    const upper = addUpturnedRoof(cx, py + 3.3, cz, 2.5, pillars);
+    const finial = addBlock({ pos: [cx, py + 4.15, cz], half: [0.38, 0.42, 0.38], color: '#eab308', kind: 'gold' });
+    link(upper, finial, 10);
   }
 
-  // --- 3. 宗门石牌坊（北侧主道，0, -26） ---
+  // --- 3. 青冥山门牌坊 (0, -19) ---
   {
-    const cx = 0, cz = -26;
+    const cx = 0, cz = -19;
     const baseY = heightAt(cx, cz);
-    const colOffsets = [-4.4, -1.8, 1.8, 4.4];
+    const colOffsets = [-4.6, -2.0, 2.0, 4.6];
     const cols: number[] = [];
     for (let i = 0; i < colOffsets.length; i++) {
-      const h = i === 1 || i === 2 ? 3.4 : 2.6;
-      const base = addBlock({
-        pos: [cx + colOffsets[i], baseY + 0.35, cz],
-        half: [0.55, 0.35, 0.55],
-        color: '#73767d',
-        kind: 'stone',
-        fixed: true,
-      });
-      const col = addBlock({
-        pos: [cx + colOffsets[i], baseY + 0.7 + h, cz],
-        half: [0.36, h, 0.36],
-        color: '#cfd4d8',
-        kind: 'stone',
-      });
+      const h = i === 1 || i === 2 ? 3.5 : 2.6;
+      const base = addBlock({ pos: [cx + colOffsets[i], baseY + 0.35, cz], half: [0.52, 0.35, 0.52], color: '#6b7280', kind: 'stone', fixed: true });
+      const col = addBlock({ pos: [cx + colOffsets[i], baseY + 0.7 + h, cz], half: [0.32, h, 0.32], color: '#a82c24', kind: 'wood' });
       link(base, col, 16);
       cols.push(col);
     }
-    // 三道横梁与匾额
-    const midBeam = addBlock({
-      pos: [cx, baseY + 7.2, cz],
-      half: [2.4, 0.45, 0.42],
-      color: '#b83c2a',
-      kind: 'wood',
-    });
+    const midBeam = addBlock({ pos: [cx, baseY + 7.25, cz], half: [2.6, 0.42, 0.40], color: '#d49a2a', kind: 'gold' });
     link(cols[1], midBeam, 14);
     link(cols[2], midBeam, 14);
 
-    const topRoof = addBlock({
-      pos: [cx, baseY + 8.05, cz],
-      half: [2.9, 0.35, 0.85],
-      color: '#254249',
-      kind: 'tile',
-    });
+    const topRoof = addBlock({ pos: [cx, baseY + 8.05, cz], half: [3.2, 0.30, 0.85], color: '#1e3a44', kind: 'tile' });
     link(midBeam, topRoof, 12);
 
-    const sideL = addBlock({
-      pos: [cx - 3.1, baseY + 5.7, cz],
-      half: [1.7, 0.32, 0.6],
-      color: '#254249',
-      kind: 'tile',
-    });
+    const sideL = addBlock({ pos: [cx - 3.3, baseY + 5.75, cz], half: [1.75, 0.28, 0.62], color: '#1e3a44', kind: 'tile' });
     link(cols[0], sideL, 12);
     link(cols[1], sideL, 12);
 
-    const sideR = addBlock({
-      pos: [cx + 3.1, baseY + 5.7, cz],
-      half: [1.7, 0.32, 0.6],
-      color: '#254249',
-      kind: 'tile',
-    });
+    const sideR = addBlock({ pos: [cx + 3.3, baseY + 5.75, cz], half: [1.75, 0.28, 0.62], color: '#1e3a44', kind: 'tile' });
     link(cols[2], sideR, 12);
     link(cols[3], sideR, 12);
-  }
-
-  // --- 4. 论剑台外圈灵石碑柱（环绕 0, 8） ---
-  {
-    const cx = 0, cz = 8;
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2 + 0.35;
-      const px = cx + Math.cos(a) * 8.5;
-      const pz = cz + Math.sin(a) * 8.5;
-      const py = heightAt(px, pz);
-      const b1 = addBlock({
-        pos: [px, py + 0.9, pz],
-        half: [0.48, 0.9, 0.48],
-        color: '#8f969c',
-        kind: 'stone',
-      });
-      const b2 = addBlock({
-        pos: [px, py + 2.4, pz],
-        half: [0.42, 0.6, 0.42],
-        color: '#7aa698',
-        kind: 'jade',
-      });
-      link(b1, b2, 10);
-    }
   }
 
   return { blocks, welds };
 }
 
-/** 将刚体列表同步到单个 Three.js InstancedMesh，零额外 DrawCall */
+/** Sync all rigid bodies onto a single InstancedMesh */
 export class StructureRenderer {
   readonly mesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
@@ -225,19 +121,12 @@ export class StructureRenderer {
   constructor(scene: THREE.Scene, world: RigidWorld) {
     const count = Math.max(1, world.bodies.length);
     const geo = new THREE.BoxGeometry(2, 2, 2);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.48,
-      roughness: 0.28,
-    });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.38 });
     this.mesh = new THREE.InstancedMesh(geo, mat, count);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
-
-    for (let i = 0; i < world.bodies.length; i++) {
-      this.mesh.setColorAt(i, world.bodies[i].color);
-    }
+    for (let i = 0; i < world.bodies.length; i++) this.mesh.setColorAt(i, world.bodies[i].color);
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.sync(world);
     scene.add(this.mesh);

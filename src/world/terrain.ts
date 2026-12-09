@@ -283,6 +283,31 @@ export class CultivationTerrain {
     return idx >= 0 && this.stateData[idx * 4 + 1] > 90;
   }
 
+  restoreGrowth(x: number, z: number, radius: number, regrow = true): void {
+    const steps = Math.ceil(radius / CELL_SIZE);
+    const ci = Math.floor((x + HALF_WORLD) / CELL_SIZE);
+    const cj = Math.floor((z + HALF_WORLD) / CELL_SIZE);
+    for (let dj = -steps; dj <= steps; dj++) {
+      for (let di = -steps; di <= steps; di++) {
+        const i = ci + di, j = cj + dj;
+        if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) continue;
+        const gx = -HALF_WORLD + (i + 0.5) * CELL_SIZE;
+        const gz = -HALF_WORLD + (j + 0.5) * CELL_SIZE;
+        if (Math.hypot(gx - x, gz - z) > radius) continue;
+        const idx = j * GRID_N + i;
+        this.heat[idx] = 0;
+        this.activeFire.delete(idx);
+        this.stateData[idx * 4 + 2] = 0;
+        this.stateData[idx * 4 + 1] = Math.max(0, this.stateData[idx * 4 + 1] - 160);
+        if (regrow) {
+          this.stateData[idx * 4] = Math.max(0, this.stateData[idx * 4] - 180);
+          this.fuel[idx] = this.fullFuel[idx];
+        }
+      }
+    }
+    this.stateTex.needsUpdate = true;
+  }
+
   resetAll(): void {
     this.craters.length = 0;
     this.rebuildHeights();

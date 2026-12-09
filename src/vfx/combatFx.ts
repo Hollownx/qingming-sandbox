@@ -54,10 +54,10 @@ export class CombatFx {
       geo.setIndex(indices);
 
       const mat = new THREE.MeshBasicMaterial({
-        color: r % 3 === 0 ? 0xffffff : 0x38bdf8,
+        color: r % 4 === 0 ? 0xe0f2fe : 0x38bdf8,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.24,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -117,13 +117,20 @@ export class CombatFx {
     this.impacts.push({ core, ring, smoke, age: 0, maxAge: 0.58, scale });
   }
 
-  update(dt: number, leadPositions: THREE.Vector3[], ribbonHex: string): void {
+  update(dt: number, leadPositions: THREE.Vector3[], ribbonHex: string, showRibbons = true): void {
     const count = Math.min(RIBBON_COUNT, leadPositions.length);
     for (let r = 0; r < count; r++) {
       const rb = this.ribbons[r];
-      rb.mat.color.set(r % 4 === 0 ? '#ffffff' : ribbonHex);
-      rb.history.pop();
-      rb.history.unshift(leadPositions[r].clone());
+      const lead = leadPositions[r];
+      rb.mesh.visible = showRibbons;
+      rb.mat.color.set(r % 4 === 0 ? '#bae6fd' : ribbonHex);
+      if (rb.history[0].distanceTo(lead) > 1.8 || !showRibbons) {
+        for (const h of rb.history) h.copy(lead);
+      } else {
+        rb.history.pop();
+        rb.history.unshift(lead.clone());
+      }
+      if (!showRibbons) continue;
 
       const arr = rb.posAttr.array as Float32Array;
       for (let s = 0; s < RIBBON_SEGS; s++) {
@@ -132,7 +139,7 @@ export class CombatFx {
         this.tangent.copy(cur).sub(next);
         if (this.tangent.lengthSq() < 1e-6) this.tangent.set(0, 0, 1);
         this.side.crossVectors(this.tangent, this.upVec).normalize();
-        const width = (1 - s / RIBBON_SEGS) * 0.14;
+        const width = (1 - s / RIBBON_SEGS) * 0.085;
 
         const base = s * 6;
         arr[base + 0] = cur.x + this.side.x * width;
