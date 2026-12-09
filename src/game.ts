@@ -12,6 +12,7 @@ import { buildSectStructures, StructureRenderer } from './world/structures';
 import { VfxSystem } from './vfx/particles';
 import { ChladniArray } from './vfx/chladniArray';
 import { CombatFx } from './vfx/combatFx';
+import { MagicArraySystem } from './vfx/magicArrays';
 import { SwordArrayController } from './arts/swordArray';
 import { TimeKarmaSystem } from './arts/timeKarma';
 import { ElementalArts } from './arts/elemental';
@@ -40,6 +41,7 @@ export class QingmingGame {
   private vfx: VfxSystem;
   private chladni: ChladniArray;
   private combatFx: CombatFx;
+  private magicArrays: MagicArraySystem;
   private leadSwords: THREE.Vector3[] = [];
   private swords: SwordArrayController;
   private timeSys: TimeKarmaSystem;
@@ -105,11 +107,15 @@ export class QingmingGame {
     this.vfx = new VfxSystem(this.scene, Math.floor(900 * profile.particlesScale));
     this.chladni = new ChladniArray(this.scene);
     this.combatFx = new CombatFx(this.scene);
+    this.magicArrays = new MagicArraySystem(this.scene);
     this.swords = new SwordArrayController(this.scene, profile.swordCount);
     this.timeSys = new TimeKarmaSystem(this.scene);
     this.elemental = new ElementalArts(this.scene);
     this.boss = new DemonGuardian(this.scene);
-    const onImp = (p: THREE.Vector3, c: string, s: number) => this.combatFx.spawnImpact(p, c, s);
+    const onImp = (p: THREE.Vector3, c: string, s: number) => {
+      this.combatFx.spawnImpact(p, c, s);
+      this.magicArrays.spawnBurst(p, 3.8 + s * 2.2, c, 1.35);
+    };
     this.elemental.onImpact = onImp;
     this.boss.onImpact = onImp;
     this.maiden = new MechaMaiden(this.scene);
@@ -313,17 +319,22 @@ export class QingmingGame {
     this.grass.update(this.elapsed, this.rig.playerPos);
     this.foliage.update(this.elapsed);
     const accentColor = ARTS.find((a) => a.id === this.activeArt)?.color ?? '#34f5a5';
+    const isCasting = !this.titleMode && (inp.castHeld || (this.hands.enabled && swordForm !== 'LOTUS') || swordForm === 'SHIELD');
     this.swords.getLeadPositions(this.leadSwords, 12);
     this.combatFx.update(realDt, this.leadSwords, accentColor);
     const chladniCenter = swordForm === 'DAGENG' || swordForm === 'DRAGON' ? aimPoint : this.rig.playerPos;
     this.chladni.update(realDt, this.elapsed, chladniCenter, swordForm);
+    this.magicArrays.update(
+      realDt, this.elapsed, this.rig.playerPos, aimPoint, isCasting, accentColor,
+      this.boss.root.visible ? this.boss.root.position : null
+    );
     this.sky.update(realDt, this.elapsed, this.rig.playerPos);
     this.vfx.update(realDt, this.elapsed);
     const moveSpd = Math.hypot(this.rig.playerVel.x, this.rig.playerVel.z);
     this.maiden.setVisible(this.cameraMode !== 'first');
     this.maiden.update(
       realDt, this.elapsed, this.rig.playerPos, this.rig.yaw, moveSpd, this.rig.grounded,
-      inp.castHeld || (this.hands.enabled && swordForm !== 'LOTUS'), swordForm === 'SHIELD', accentColor
+      isCasting, swordForm === 'SHIELD', accentColor
     );
 
     this.composer.render();
@@ -361,6 +372,7 @@ export class QingmingGame {
     this.vfx.flashCleavePlane(mid, normal);
     this.vfx.burst(mid, '#fff3cf', 32, 14, 0.35);
     this.combatFx.spawnImpact(mid, '#38bdf8', 1.45);
+    this.magicArrays.spawnBurst(mid, 6.8, '#38bdf8', 1.4);
     this.sound.playCleave();
     this.rig.shake = 0.45;
     this.maiden.triggerCast();
@@ -391,6 +403,7 @@ export class QingmingGame {
         this.executeCleave(aimPoint, new THREE.Vector3(0.4, 0.9, 0.1));
       } else if (g === 'DAGENG' && this.prevGesture !== 'DAGENG') {
         this.swords.unleashDagengStrike(aimPoint, this.rigid, this.terrain, this.vfx, this.hitBoss);
+        this.magicArrays.spawnBurst(aimPoint, 9.5, '#fde047', 1.8);
         this.sound.playThunder();
         this.maiden.triggerCast();
       } else if (g === 'BEAM') {
@@ -458,6 +471,7 @@ export class QingmingGame {
         this.sound.playThunder();
       } else if (this.activeArt === 'sword_dageng') {
         this.swords.unleashDagengStrike(aimPoint, this.rigid, this.terrain, this.vfx, this.hitBoss);
+        this.magicArrays.spawnBurst(aimPoint, 9.5, '#fde047', 1.8);
         this.sound.playThunder();
         this.rig.shake = 0.55;
       } else if (this.activeArt === 'gather_seal') {
