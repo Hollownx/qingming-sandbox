@@ -61,24 +61,25 @@ export class CyberSkyAtmosphere {
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 zenith = vec3(0.06, 0.28, 0.72);
-          vec3 mid = vec3(0.22, 0.55, 0.94);
-          vec3 horizon = vec3(0.76, 0.90, 0.99);
+          vec3 zenith = vec3(0.03, 0.08, 0.19);
+          vec3 mid = vec3(0.09, 0.20, 0.36);
+          vec3 horizon = vec3(0.24, 0.38, 0.52);
           vec3 sky = mix(horizon, mid, pow(h, 0.55));
           sky = mix(sky, zenith, pow(h, 1.35));
 
-          // Bright white sunlit cumulus wisps
+          // Controlled twilight clouds (capped below Bloom threshold)
           if (dir.y > 0.03) {
             vec2 uv = dir.xz / (dir.y + 0.18) * 1.15 + vec2(uTime * 0.008, uTime * 0.004);
             float c = fbm(uv * 2.1);
             float cloud = smoothstep(0.50, 0.78, c) * smoothstep(0.03, 0.22, dir.y);
-            sky = mix(sky, vec3(0.98, 0.99, 1.0), cloud * 0.65);
+            sky = mix(sky, vec3(0.46, 0.56, 0.68), cloud * 0.55);
           }
 
-          // Sun disk & crisp lens corona
+          // Subtle sunset horizon rim & crisp non-blooming corona
           float sunDot = max(dot(dir, uSunDir), 0.0);
-          sky += vec3(0.6, 0.82, 1.0) * pow(sunDot, 12.0) * 0.35;
-          sky += vec3(1.25, 1.15, 0.95) * pow(sunDot, 220.0) * 1.4;
+          sky += vec3(0.24, 0.36, 0.52) * pow(sunDot, 10.0) * 0.42;
+          sky += vec3(0.55, 0.46, 0.35) * pow(sunDot, 160.0) * 0.75;
+          sky = min(sky, vec3(0.86));
 
           gl_FragColor = vec4(sky, 1.0);
         }
@@ -144,10 +145,10 @@ export class CyberSkyAtmosphere {
     // Drifting white petals / luminous feathers across the battlefield
     const petalGeo = new THREE.PlaneGeometry(0.24, 0.12);
     const petalMat = new THREE.MeshBasicMaterial({
-      color: 0xf8fafc,
+      color: 0xdbeafe,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.72,
     });
     this.petals = new THREE.InstancedMesh(petalGeo, petalMat, PETAL_COUNT);
     this.petals.frustumCulled = false;

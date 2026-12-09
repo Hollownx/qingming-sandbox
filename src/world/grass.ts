@@ -122,8 +122,8 @@ export class GrassField {
         varying float vTint;
 
         void main() {
-          vec3 root = vec3(0.09, 0.30, 0.18);
-          vec3 tip = mix(vec3(0.24, 0.72, 0.42), vec3(0.56, 0.88, 0.44), vTint);
+          vec3 root = vec3(0.05, 0.16, 0.11);
+          vec3 tip = mix(vec3(0.14, 0.38, 0.25), vec3(0.26, 0.48, 0.30), vTint);
           vec3 col = mix(root, tip, vH);
           col = mix(col, vec3(0.08, 0.07, 0.06), vSt.r);
           col = mix(col, vec3(0.75, 0.92, 1.0), vSt.g * 0.85);

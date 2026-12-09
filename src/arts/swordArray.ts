@@ -71,9 +71,9 @@ export class SwordArrayController {
     const swordMat = new THREE.MeshStandardMaterial({
       color: 0xd1fae5,
       emissive: 0x10b981,
-      emissiveIntensity: 0.75,
-      metalness: 0.88,
-      roughness: 0.16,
+      emissiveIntensity: 0.55,
+      metalness: 0.85,
+      roughness: 0.22,
       transparent: true,
       opacity: 0.96,
     });
@@ -199,7 +199,7 @@ export class SwordArrayController {
 
     const targetCenter =
       form === 'LOTUS'
-        ? playerPos.clone().add(new THREE.Vector3(0, 3.6, 0))
+        ? playerPos.clone().add(new THREE.Vector3(0, 4.4, -0.4))
         : form === 'SHIELD'
           ? playerPos.clone().add(new THREE.Vector3(0, 1.4, 0))
           : aimPoint;
@@ -227,12 +227,13 @@ export class SwordArrayController {
           targetCenter.z + r * Math.sin(phi) * Math.sin(th)
         );
       } else if (form === 'LOTUS') {
+        wantScale = 0.38;
         const t = i / Math.max(1, n - 1);
-        const r = (2.4 + 6.8 * Math.sqrt(t)) * (1 + Math.sin(elapsed * 2.0) * 0.06);
-        const th = i * GOLDEN_ANGLE + elapsed * 1.9;
+        const r = (2.0 + 2.8 * Math.sqrt(t)) * (1 + Math.sin(elapsed * 2.0) * 0.04);
+        const th = i * GOLDEN_ANGLE + elapsed * 1.4;
         this.tmpTarget.set(
           targetCenter.x + Math.cos(th) * r,
-          targetCenter.y + 1.6 + Math.sin(elapsed * 2 + i * 0.1) * 0.25,
+          targetCenter.y + Math.sin(elapsed * 2 + i * 0.1) * 0.3,
           targetCenter.z + Math.sin(th) * r
         );
       } else if (form === 'DAGENG') {
@@ -313,7 +314,8 @@ export class SwordArrayController {
     }
 
     this.swordMesh.instanceMatrix.needsUpdate = true;
-    this.auraMesh.instanceMatrix.needsUpdate = true;
+    this.auraMesh.visible = form === 'DRAGON' || form === 'DAGENG';
+    if (this.auraMesh.visible) this.auraMesh.instanceMatrix.needsUpdate = true;
 
     // 游龙形态下对接触刚体的飞剑施加撞击破坏
     if (form === 'DRAGON' && this.hitCooldown <= 0) {
@@ -359,6 +361,15 @@ export class SwordArrayController {
       }
       while (ptr < arr.length) arr[ptr++] = 0;
       attr.needsUpdate = true;
+    }
+  }
+
+  getLeadPositions(out: THREE.Vector3[], max = 12): void {
+    const count = Math.min(max, this.activeCount);
+    const step = Math.max(1, Math.floor(this.activeCount / Math.max(1, count)));
+    out.length = 0;
+    for (let i = 0; i < count; i++) {
+      out.push(this.pos[(i * step) % this.activeCount]);
     }
   }
 }

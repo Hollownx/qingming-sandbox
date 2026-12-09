@@ -11,6 +11,8 @@ import { GrassField } from './world/grass';
 import { CyberSkyAtmosphere } from './world/sky';
 import { buildSectStructures, StructureRenderer } from './world/structures';
 import { VfxSystem } from './vfx/particles';
+import { ChladniArray } from './vfx/chladniArray';
+import { CombatFx } from './vfx/combatFx';
 import { SwordArrayController } from './arts/swordArray';
 import { TimeKarmaSystem } from './arts/timeKarma';
 import { ElementalArts } from './arts/elemental';
@@ -36,6 +38,9 @@ export class QingmingGame {
   private rigid: RigidWorld;
   private structRenderer: StructureRenderer;
   private vfx: VfxSystem;
+  private chladni: ChladniArray;
+  private combatFx: CombatFx;
+  private leadSwords: THREE.Vector3[] = [];
   private swords: SwordArrayController;
   private timeSys: TimeKarmaSystem;
   private elemental: ElementalArts;
@@ -88,21 +93,22 @@ export class QingmingGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 0.78;
     container.appendChild(this.renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.26;
     pmrem.dispose();
 
-    this.scene.background = new THREE.Color('#6db4f2');
-    this.scene.fog = new THREE.FogExp2('#8ec8f6', 0.0048);
+    this.scene.background = new THREE.Color('#0c1c36');
+    this.scene.fog = new THREE.FogExp2('#1b3352', 0.0055);
 
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 320);
-    this.scene.add(new THREE.HemisphereLight(0xdbeafe, 0x244636, 0.85));
+    this.scene.add(new THREE.HemisphereLight(0x7ca2cc, 0x131e28, 0.44));
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5e4, 1.85);
-    this.sunLight.position.set(42, 62, -48);
+    this.sunLight = new THREE.DirectionalLight(0xffe1be, 1.15);
+    this.sunLight.position.set(42, 54, -44);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
     this.sunLight.shadow.camera.near = 5;
@@ -114,9 +120,13 @@ export class QingmingGame {
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
 
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.42);
+    rimLight.position.set(-32, 26, 36);
+    this.scene.add(rimLight);
+
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.44, 0.38, 0.84);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.28, 1.05);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -130,20 +140,20 @@ export class QingmingGame {
     this.structRenderer = new StructureRenderer(this.scene, this.rigid);
 
     this.vfx = new VfxSystem(this.scene, Math.floor(900 * profile.particlesScale));
+    this.chladni = new ChladniArray(this.scene);
+    this.combatFx = new CombatFx(this.scene);
     this.swords = new SwordArrayController(this.scene, profile.swordCount);
     this.timeSys = new TimeKarmaSystem(this.scene);
     this.elemental = new ElementalArts(this.scene);
     this.boss = new DemonGuardian(this.scene);
+    const onImp = (p: THREE.Vector3, c: string, s: number) => this.combatFx.spawnImpact(p, c, s);
+    this.elemental.onImpact = onImp;
+    this.boss.onImpact = onImp;
     this.maiden = new MechaMaiden(this.scene);
     this.input = new InputController(this.renderer.domElement);
-
     this.hud = new SandboxHud(
-      (id) => this.selectArt(id),
-      () => this.cycleQuality(),
-      () => this.spawnBoss(),
-      () => this.resetMeadow(),
-      () => void this.toggleHands(),
-      () => this.cycleCameraMode()
+      (id) => this.selectArt(id), () => this.cycleQuality(), () => this.spawnBoss(),
+      () => this.resetMeadow(), () => void this.toggleHands(), () => this.cycleCameraMode()
     );
 
     if (qParam.has('boss')) this.spawnBoss();
@@ -194,7 +204,7 @@ export class QingmingGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.pixelRatio));
     this.grass.setCount(p.grassCount);
     this.swords.setCount(p.swordCount);
-    this.bloomPass.strength = this.quality === 'low' ? 0.12 : 0.44;
+    this.bloomPass.strength = this.quality === 'low' ? 0.10 : 0.32;
   }
 
   private spawnBoss(): void {
@@ -325,22 +335,18 @@ export class QingmingGame {
     this.timeSys.stepRewind(realDt, this.elapsed, this.rigid, this.terrain);
     this.structRenderer.sync(this.rigid);
     this.grass.update(this.elapsed, this.rig.playerPos);
+    const accentColor = ARTS.find((a) => a.id === this.activeArt)?.color ?? '#34f5a5';
+    this.swords.getLeadPositions(this.leadSwords, 12);
+    this.combatFx.update(realDt, this.leadSwords, accentColor);
+    const chladniCenter = swordForm === 'DAGENG' || swordForm === 'DRAGON' ? aimPoint : this.rig.playerPos;
+    this.chladni.update(realDt, this.elapsed, chladniCenter, swordForm);
     this.sky.update(realDt, this.elapsed, this.rig.playerPos);
     this.vfx.update(realDt, this.elapsed);
-
     const moveSpd = Math.hypot(this.rig.playerVel.x, this.rig.playerVel.z);
-    const accentColor = ARTS.find((a) => a.id === this.activeArt)?.color ?? '#34f5a5';
     this.maiden.setVisible(this.cameraMode !== 'first');
     this.maiden.update(
-      realDt,
-      this.elapsed,
-      this.rig.playerPos,
-      this.rig.yaw,
-      moveSpd,
-      this.rig.grounded,
-      inp.castHeld || (this.hands.enabled && swordForm !== 'LOTUS'),
-      swordForm === 'SHIELD',
-      accentColor
+      realDt, this.elapsed, this.rig.playerPos, this.rig.yaw, moveSpd, this.rig.grounded,
+      inp.castHeld || (this.hands.enabled && swordForm !== 'LOTUS'), swordForm === 'SHIELD', accentColor
     );
 
     this.composer.render();
@@ -377,6 +383,7 @@ export class QingmingGame {
     this.boss.takeDamage(mid, 190, this.vfx);
     this.vfx.flashCleavePlane(mid, normal);
     this.vfx.burst(mid, '#fff3cf', 32, 14, 0.35);
+    this.combatFx.spawnImpact(mid, '#38bdf8', 1.45);
     this.sound.playCleave();
     this.rig.shake = 0.45;
     this.maiden.triggerCast();

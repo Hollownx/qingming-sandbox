@@ -373,10 +373,10 @@
       <aside class="meta-panel">
         <div class="author-line">
           <span>作者 <strong>@Hollownx</strong></span>
-          <span>v0.2.0 · MIT 开源</span>
+          <span>v0.2.1 · MIT 开源</span>
         </div>
         <div style="font-size:13.5px; color:#cbd5e1;">
-          纯 WebGL2 + MediaPipe 客户端程序化渲染：搭载 ACES 色调映射、UnrealBloom 辉光、晴空八卦浮环与飘落白羽、60Hz 可断裂刚体塔楼及 30Hz 光阴倒流。
+          暮色青冥 HDR 渲染 + 程序化曲面雕刻机甲少女与先驱零式机甲：融合 3D Chladni 驻波粒子场、丝带剑尾流与四层白炽核碰撞爆破，零外部贴图。
         </div>
         <div class="tag-row">
           <span class="tag">3rd-Person</span>
@@ -492,7 +492,13 @@
       </table>
     </section>
 
-    <section class="tab-pane" id="updates">
+    <section class="tab-pane" id="tab-updates">
+      <h3>v0.2.1 — 暮色 HDR 光照、雕刻级建模与 3D 克拉尼剑场 VFX</h3>
+      <ul>
+        <li><strong>暗调暮色曝光重构</strong>：压低 <code>RoomEnvironment</code> 反射强度与场景曝光，将 Bloom 阈值提至 <code>1.05</code>（仅能量白核触发辉光，彻底消除白昼过曝与荧光感）。</li>
+        <li><strong>程序化曲面雕刻与 PBR 纹理</strong>：主角重塑为 Lathe 曲线躯干/四肢、自然反光虹膜面部、S 型样条银发长辫 + 次级惯性飘带、褶皱裙摆与金属机甲护手；先驱零式重构为多片倒角装甲、步进式双肩轨道炮、反曲机械足与五叶光翼。</li>
+        <li><strong>Vibe-Motion &amp; 仙侠动作特效</strong>：接入 1,400 粒子 <code>3D-Chladni</code> 驻波节点阵（随 6 式手势实时变幻立体阵型）、12 条剑尾渐消流光丝带与四层白炽核冲击爆破。</li>
+      </ul>
       <h3>v0.2.0 — 赛博机甲少女修仙 · 第三人称 &amp; 6 式手势御剑</h3>
       <ul>
         <li><strong>第三人称机甲少女主角</strong>：自研程序化骨架模型（晶簇棘冠、飘逸银发、白银战裙、暗钛右臂重型机械腕甲与浮游光翼喷口）。</li>
@@ -537,19 +543,19 @@
       t += 0.016;
       const w = c.width, h = c.height;
 
-      // Bright sunlit cyber blue sky gradient
+      // Controlled twilight cyber sky gradient (no overexposure)
       const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0, '#0f4799');
-      sky.addColorStop(0.55, '#3b8be8');
-      sky.addColorStop(1, '#c9e6ff');
+      sky.addColorStop(0, '#071122');
+      sky.addColorStop(0.55, '#132847');
+      sky.addColorStop(1, '#2c4866');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
-      // Sun flare
+      // Subtle rim glow
       const sunX = w * 0.84, sunY = h * 0.22;
       const flare = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 150);
-      flare.addColorStop(0, 'rgba(255,255,245,0.95)');
-      flare.addColorStop(0.3, 'rgba(186,230,253,0.45)');
+      flare.addColorStop(0, 'rgba(255,232,200,0.45)');
+      flare.addColorStop(0.4, 'rgba(56,189,248,0.16)');
       flare.addColorStop(1, 'rgba(56,189,248,0)');
       ctx.fillStyle = flare;
       ctx.fillRect(0, 0, w, h);

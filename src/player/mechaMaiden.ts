@@ -1,203 +1,262 @@
 import * as THREE from 'three';
+import {
+  createAnimeFaceTexture,
+  createMechaArmorTextures,
+  createSilkLaceTexture,
+} from '../assets/proceduralTextures';
+import {
+  buildAnimeHeadGeometry,
+  buildArmorCorsetGeometry,
+  buildGauntletShellGeometry,
+  buildHairStrandGeometry,
+  buildLimbLathe,
+  buildPleatedSkirtGeometry,
+  buildTiaraBladeGeometry,
+  buildTorsoGeometry,
+  buildWingFoilGeometry,
+} from './maidenGeometry';
 
 export class MechaMaiden {
   readonly root = new THREE.Group();
 
   private readonly bodyPivot = new THREE.Group();
   private readonly headGroup = new THREE.Group();
+  private readonly hairLagGroup = new THREE.Group();
   private readonly hairStrands: THREE.Mesh[] = [];
+  private readonly ribbons: THREE.Mesh[] = [];
   private readonly armL = new THREE.Group();
   private readonly armR = new THREE.Group();
   private readonly legL = new THREE.Group();
   private readonly legR = new THREE.Group();
   private readonly wingL = new THREE.Group();
   private readonly wingR = new THREE.Group();
-  private readonly haloRing: THREE.Mesh;
+  private readonly haloOuter: THREE.Mesh;
+  private readonly haloInner: THREE.Mesh;
   private readonly saberBlade: THREE.Mesh;
   private readonly wristSeal: THREE.Mesh;
   private readonly shieldAura: THREE.Mesh;
   private readonly accentMat: THREE.MeshStandardMaterial;
+  private readonly armorMat: THREE.MeshStandardMaterial;
 
   private castTimer = 0;
+  private prevYaw = 0;
+  private hairLagYaw = 0;
+  private hairLagVel = 0;
 
   constructor(scene: THREE.Scene) {
-    // Shared materials (high-contrast cyber maiden palette)
-    const silverArmor = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
+    const texArmor = createMechaArmorTextures('#2ee59d', 'QM');
+    const faceTex = createAnimeFaceTexture();
+    const laceTex = createSilkLaceTexture();
+
+    this.armorMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe5f0,
+      map: texArmor.map,
+      bumpMap: texArmor.bumpMap,
+      bumpScale: 0.015,
+      emissive: 0x2ee59d,
+      emissiveMap: texArmor.emissiveMap,
+      emissiveIntensity: 1.25,
       metalness: 0.72,
-      roughness: 0.22,
+      roughness: 0.26,
     });
-    const whiteSilk = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.15,
-      roughness: 0.45,
+    const darkTitanium = new THREE.MeshStandardMaterial({
+      color: 0x1a2433,
+      bumpMap: texArmor.bumpMap,
+      bumpScale: 0.012,
+      metalness: 0.86,
+      roughness: 0.28,
+    });
+    const silkSkirtMat = new THREE.MeshStandardMaterial({
+      map: laceTex,
+      color: 0xe2e8f0,
+      metalness: 0.14,
+      roughness: 0.42,
       side: THREE.DoubleSide,
     });
-    const titaniumDark = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      metalness: 0.88,
-      roughness: 0.24,
-    });
     const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xfce7dc,
-      roughness: 0.65,
-      metalness: 0.04,
+      color: 0xf7ded0,
+      roughness: 0.62,
+      metalness: 0.02,
+    });
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: faceTex,
+      roughness: 0.58,
+      metalness: 0.02,
     });
     const hairMat = new THREE.MeshStandardMaterial({
-      color: 0xe8eef7,
-      metalness: 0.28,
-      roughness: 0.32,
-      emissive: 0x1e293b,
-      emissiveIntensity: 0.15,
+      color: 0xdde7f5,
+      metalness: 0.24,
+      roughness: 0.34,
     });
     this.accentMat = new THREE.MeshStandardMaterial({
       color: 0x67e8f9,
       emissive: 0x2ee59d,
-      emissiveIntensity: 1.5,
-      metalness: 0.4,
-      roughness: 0.15,
+      emissiveIntensity: 1.45,
+      metalness: 0.35,
+      roughness: 0.18,
     });
 
-    // Pelvis & torso
-    this.bodyPivot.position.y = 0.92;
+    this.bodyPivot.position.y = 0.94;
     this.root.add(this.bodyPivot);
 
-    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.22, 10), titaniumDark);
-    pelvis.castShadow = true;
-    this.bodyPivot.add(pelvis);
+    // Sculpted anatomical torso + armored corset bodice + pleated silk skirt
+    const torsoMesh = new THREE.Mesh(buildTorsoGeometry(), skinMat);
+    torsoMesh.castShadow = true;
+    const corsetMesh = new THREE.Mesh(buildArmorCorsetGeometry(), this.armorMat);
+    corsetMesh.position.y = 0.08;
+    corsetMesh.castShadow = true;
+    const collarGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), this.accentMat);
+    collarGem.position.set(0, 0.36, -0.11);
+    const skirtMesh = new THREE.Mesh(buildPleatedSkirtGeometry(), silkSkirtMat);
+    skirtMesh.position.y = -0.14;
+    skirtMesh.castShadow = true;
+    this.bodyPivot.add(torsoMesh, corsetMesh, collarGem, skirtMesh);
 
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.13, 0.44, 10), silverArmor);
-    torso.position.y = 0.30;
-    torso.castShadow = true;
-    this.bodyPivot.add(torso);
-
-    // Chest reactor emblem
-    const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), this.accentMat);
-    coreGem.position.set(0, 0.36, -0.17);
-    this.bodyPivot.add(coreGem);
-
-    // Layered white-silver tattered battle skirt (dynamic rear silhouette)
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, i % 2 === 0 ? 0.54 : 0.42, 0.025),
-        i % 2 === 0 ? whiteSilk : silverArmor
+    // Trailing cyber-silk waist ribbons (secondary motion inertia)
+    for (const side of [-1, 1]) {
+      const rib = new THREE.Mesh(
+        buildHairStrandGeometry(
+          [
+            new THREE.Vector3(side * 0.12, 0.04, 0.12),
+            new THREE.Vector3(side * 0.22, -0.25, 0.26),
+            new THREE.Vector3(side * 0.28, -0.62, 0.42),
+          ],
+          0.032,
+          0.008
+        ),
+        silkSkirtMat
       );
-      panel.position.set(Math.sin(a) * 0.19, -0.16, Math.cos(a) * 0.19);
-      panel.rotation.y = a;
-      panel.rotation.x = Math.cos(a) * -0.24;
-      panel.rotation.z = Math.sin(a) * 0.22;
-      panel.castShadow = true;
-      this.bodyPivot.add(panel);
+      rib.castShadow = true;
+      this.ribbons.push(rib);
+      this.hairLagGroup.add(rib);
     }
+    this.hairLagGroup.position.set(0, 0.04, 0);
+    this.bodyPivot.add(this.hairLagGroup);
 
-    // Neck & head
-    this.headGroup.position.set(0, 0.62, 0);
+    // Neck & sculpted anime head + tiara crown + S-curved silver hair strands
+    this.headGroup.position.set(0, 0.56, 0);
     this.bodyPivot.add(this.headGroup);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), skinMat);
-    neck.position.y = -0.05;
-    this.headGroup.add(neck);
+    const neck = new THREE.Mesh(
+      buildLimbLathe([[0.042, -0.08], [0.038, 0.02], [0.046, 0.06]], 12),
+      skinMat
+    );
+    const headMesh = new THREE.Mesh(buildAnimeHeadGeometry(), faceMat);
+    headMesh.position.y = 0.09;
+    headMesh.castShadow = true;
+    this.headGroup.add(neck, headMesh);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 14), skinMat);
-    head.position.y = 0.08;
-    head.castShadow = true;
-    this.headGroup.add(head);
-
-    // Sleek cyber visor ribbon
-    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.156, 0.045, 14, 1, true, Math.PI * 0.68, Math.PI * 0.64), this.accentMat);
-    visor.position.y = 0.09;
-    this.headGroup.add(visor);
-
-    // Spiky metallic crystal tiara crown (signature element)
+    // Crystal spiky tiara diadem
     const crownGroup = new THREE.Group();
-    crownGroup.position.set(0, 0.21, 0.01);
-    const spikeConfigs: [number, number, number, number][] = [
-      [0, 0.08, -0.06, 0],
-      [-0.08, 0.06, -0.03, 0.38],
-      [0.08, 0.06, -0.03, -0.38],
-      [-0.13, 0.03, 0.02, 0.65],
-      [0.13, 0.03, 0.02, -0.65],
-    ];
-    for (const [sx, sy, sz, rz] of spikeConfigs) {
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.15, 4), silverArmor);
-      spike.position.set(sx, sy, sz);
-      spike.rotation.z = rz;
-      spike.rotation.x = -0.25;
-      crownGroup.add(spike);
+    crownGroup.position.set(0, 0.22, -0.02);
+    for (const [x, y, z, rz, h, w] of [
+      [0, 0.02, -0.09, 0, 0.14, 0.048],
+      [-0.07, 0.01, -0.06, 0.42, 0.11, 0.038],
+      [0.07, 0.01, -0.06, -0.42, 0.11, 0.038],
+      [-0.12, 0, -0.01, 0.72, 0.085, 0.032],
+      [0.12, 0, -0.01, -0.72, 0.085, 0.032],
+    ]) {
+      const blade = new THREE.Mesh(buildTiaraBladeGeometry(h, w), this.armorMat);
+      blade.position.set(x, y, z);
+      blade.rotation.z = rz;
+      blade.rotation.x = -0.22;
+      crownGroup.add(blade);
     }
     this.headGroup.add(crownGroup);
 
-    // Multi-strand flowing silver-white hair (long twin-draping locks)
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-    hairCap.position.set(0, 0.09, 0.02);
-    hairCap.rotation.x = 0.22;
+    // Flowing silver hair cap + front cheek bangs + 10 sweeping rear twin-tail strands
+    const hairCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.156, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      hairMat
+    );
+    hairCap.position.set(0, 0.10, 0.015);
+    hairCap.rotation.x = 0.26;
     this.headGroup.add(hairCap);
 
-    for (let i = 0; i < 9; i++) {
-      const t = (i / 8) - 0.5;
-      const len = 0.72 - Math.abs(t) * 0.34;
-      const strand = new THREE.Mesh(new THREE.ConeGeometry(0.042, len, 5), hairMat);
-      strand.geometry.translate(0, -len * 0.5, 0);
-      strand.position.set(t * 0.24, 0.12, 0.10 + (1 - Math.abs(t)) * 0.04);
-      strand.rotation.x = 0.18;
-      strand.rotation.z = t * 0.14;
+    for (const side of [-1, 1]) {
+      const bang = new THREE.Mesh(
+        buildHairStrandGeometry(
+          [
+            new THREE.Vector3(side * 0.08, 0.16, -0.06),
+            new THREE.Vector3(side * 0.13, 0.04, -0.10),
+            new THREE.Vector3(side * 0.11, -0.10, -0.07),
+          ],
+          0.024,
+          0.004
+        ),
+        hairMat
+      );
+      this.headGroup.add(bang);
+    }
+
+    for (let i = 0; i < 10; i++) {
+      const t = i / 9 - 0.5;
+      const len = 0.76 - Math.abs(t) * 0.24;
+      const strand = new THREE.Mesh(
+        buildHairStrandGeometry(
+          [
+            new THREE.Vector3(t * 0.18, 0.12, 0.09),
+            new THREE.Vector3(t * 0.28, 0.12 - len * 0.45, 0.19 + (1 - Math.abs(t)) * 0.05),
+            new THREE.Vector3(t * 0.34, 0.12 - len, 0.25 + (i % 2) * 0.05),
+          ],
+          0.036,
+          0.005
+        ),
+        hairMat
+      );
       strand.castShadow = true;
       this.headGroup.add(strand);
       this.hairStrands.push(strand);
     }
 
-    // Left arm (slender armored sleeve + spinning jade rune seal)
-    this.armL.position.set(-0.24, 0.48, 0);
-    this.bodyPivot.add(this.armL);
-    const armLUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.32, 8), whiteSilk);
-    armLUpper.position.y = -0.15;
-    const armLLower = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.28, 8), silverArmor);
-    armLLower.position.y = -0.41;
-    this.wristSeal = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.012, 6, 20), this.accentMat);
-    this.wristSeal.position.y = -0.54;
+    // Left arm (slender sleeve + spinning double rune seal)
+    this.armL.position.set(-0.20, 0.43, 0);
+    const armLLathe = buildLimbLathe([
+      [0.044, 0], [0.040, -0.16], [0.036, -0.26], [0.038, -0.40], [0.026, -0.52],
+    ]);
+    const armLMesh = new THREE.Mesh(armLLathe, this.armorMat);
+    armLMesh.castShadow = true;
+    this.wristSeal = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.01, 6, 24), this.accentMat);
+    this.wristSeal.position.y = -0.52;
     this.wristSeal.rotation.x = Math.PI * 0.5;
-    this.armL.add(armLUpper, armLLower, this.wristSeal);
+    this.armL.add(armLMesh, this.wristSeal);
+    this.bodyPivot.add(this.armL);
 
-    // Right arm (oversized dark-titanium mechanical gauntlet + energy blade)
-    this.armR.position.set(0.25, 0.48, 0);
+    // Right arm (sculpted dark-titanium gauntlet shell + cyber energy blade)
+    this.armR.position.set(0.21, 0.43, 0);
+    const pauldronR = new THREE.Mesh(buildWingFoilGeometry(0.18, 0.11), this.armorMat);
+    pauldronR.rotation.z = -0.35;
+    pauldronR.position.set(-0.02, 0.04, 0);
+    const armRUpper = new THREE.Mesh(buildLimbLathe([[0.048, 0], [0.042, -0.22]]), darkTitanium);
+    const gauntletR = new THREE.Mesh(buildGauntletShellGeometry(), darkTitanium);
+    gauntletR.position.y = -0.20;
+    gauntletR.castShadow = true;
+    const gauntletVein = new THREE.Mesh(buildTiaraBladeGeometry(0.24, 0.026), this.accentMat);
+    gauntletVein.position.set(0, -0.50, 0.068);
+    this.saberBlade = new THREE.Mesh(buildWingFoilGeometry(0.96, 0.065), this.accentMat);
+    this.saberBlade.position.set(0, -0.52, -0.04);
+    this.saberBlade.rotation.y = Math.PI * 0.5;
+    this.armR.add(pauldronR, armRUpper, gauntletR, gauntletVein, this.saberBlade);
     this.bodyPivot.add(this.armR);
-    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.22), silverArmor);
-    pauldron.rotation.z = -0.22;
-    const armRUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.26, 8), titaniumDark);
-    armRUpper.position.y = -0.14;
-    const gauntlet = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.16), titaniumDark);
-    gauntlet.position.y = -0.40;
-    gauntlet.castShadow = true;
-    const gauntletVein = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.28, 0.17), this.accentMat);
-    gauntletVein.position.y = -0.40;
-    this.saberBlade = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.95, 0.07), this.accentMat);
-    this.saberBlade.position.set(0, -0.55, -0.48);
-    this.saberBlade.rotation.x = Math.PI * 0.46;
-    this.armR.add(pauldron, armRUpper, gauntlet, gauntletVein, this.saberBlade);
 
-    // Articulated cyber legs
-    this.buildLeg(this.legL, -0.11, skinMat, titaniumDark, silverArmor);
-    this.buildLeg(this.legR, 0.11, skinMat, titaniumDark, silverArmor);
+    // Sculpted legs + cyber heeled boots
+    this.buildLeg(this.legL, -0.10, skinMat, darkTitanium);
+    this.buildLeg(this.legR, 0.10, skinMat, darkTitanium);
 
-    // Floating cyber wing thrusters + rotating orbital halo on back
-    this.buildWing(this.wingL, -1, silverArmor, titaniumDark);
-    this.buildWing(this.wingR, 1, silverArmor, titaniumDark);
+    // Sculpted cyber wing thrusters + counter-rotating orbital halo
+    this.buildWing(this.wingL, -1);
+    this.buildWing(this.wingR, 1);
     this.bodyPivot.add(this.wingL, this.wingR);
 
-    this.haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.014, 8, 36), this.accentMat);
-    this.haloRing.position.set(0, 0.44, 0.26);
-    this.bodyPivot.add(this.haloRing);
+    this.haloOuter = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 36), this.accentMat);
+    this.haloOuter.position.set(0, 0.36, 0.24);
+    this.haloInner = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.008, 6, 28), this.armorMat);
+    this.haloInner.position.set(0, 0.36, 0.24);
+    this.bodyPivot.add(this.haloOuter, this.haloInner);
 
-    // Hexagonal energy barrier aura when shielding
     this.shieldAura = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1.18, 1),
-      new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
-        wireframe: true,
-        transparent: true,
-        opacity: 0.48,
-      })
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, wireframe: true, transparent: true, opacity: 0.45 })
     );
     this.shieldAura.position.y = 0.25;
     this.shieldAura.visible = false;
@@ -206,47 +265,37 @@ export class MechaMaiden {
     scene.add(this.root);
   }
 
-  private buildLeg(
-    group: THREE.Group,
-    x: number,
-    skinMat: THREE.Material,
-    darkMat: THREE.Material,
-    silverMat: THREE.Material
-  ): void {
-    group.position.set(x, -0.06, 0);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.40, 8), skinMat);
-    thigh.position.y = -0.20;
-    const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.070, 0.05, 8), darkMat);
-    strap.position.y = -0.18;
-    const knee = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.13), silverMat);
-    knee.position.set(0, -0.42, -0.01);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.044, 0.44, 8), darkMat);
-    shin.position.y = -0.64;
+  private buildLeg(group: THREE.Group, x: number, skinMat: THREE.Material, darkMat: THREE.Material): void {
+    group.position.set(x, -0.05, 0);
+    const thigh = new THREE.Mesh(
+      buildLimbLathe([[0.068, 0], [0.064, -0.18], [0.052, -0.40]]),
+      skinMat
+    );
+    const garter = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.010, 6, 16), darkMat);
+    garter.rotation.x = Math.PI * 0.5;
+    garter.position.y = -0.18;
+    const shin = new THREE.Mesh(
+      buildLimbLathe([[0.056, -0.40], [0.060, -0.56], [0.042, -0.84]]),
+      darkMat
+    );
     shin.castShadow = true;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.22), silverMat);
-    boot.position.set(0, -0.84, -0.04);
-    group.add(thigh, strap, knee, shin, boot);
+    const bootTip = new THREE.Mesh(buildWingFoilGeometry(0.20, 0.055), this.armorMat);
+    bootTip.position.set(0, -0.85, -0.02);
+    bootTip.rotation.y = Math.PI * 0.5;
+    group.add(thigh, garter, shin, bootTip);
     this.bodyPivot.add(group);
   }
 
-  private buildWing(
-    group: THREE.Group,
-    side: -1 | 1,
-    silverMat: THREE.Material,
-    darkMat: THREE.Material
-  ): void {
-    group.position.set(side * 0.22, 0.46, 0.22);
-    for (let i = 0; i < 3; i++) {
-      const feather = new THREE.Mesh(new THREE.BoxGeometry(0.58 - i * 0.1, 0.08, 0.025), i === 0 ? silverMat : darkMat);
-      feather.position.set(side * (0.34 + i * 0.04), 0.18 - i * 0.16, 0.04 * i);
-      feather.rotation.z = side * (0.42 - i * 0.22);
-      feather.rotation.y = side * -0.28;
+  private buildWing(group: THREE.Group, side: -1 | 1): void {
+    group.position.set(side * 0.16, 0.38, 0.18);
+    for (let i = 0; i < 4; i++) {
+      const feather = new THREE.Mesh(buildWingFoilGeometry(0.68 - i * 0.11, 0.085), this.armorMat);
+      feather.scale.x = side;
+      feather.position.set(side * 0.04, 0.12 - i * 0.11, i * 0.025);
+      feather.rotation.z = side * (0.38 - i * 0.22);
+      feather.rotation.y = side * -0.26;
       feather.castShadow = true;
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.54 - i * 0.1, 0.018, 0.03), this.accentMat);
-      edge.position.copy(feather.position);
-      edge.position.y -= 0.04;
-      edge.rotation.copy(feather.rotation);
-      group.add(feather, edge);
+      group.add(feather);
     }
   }
 
@@ -274,6 +323,7 @@ export class MechaMaiden {
 
     this.accentMat.color.set(accentHex);
     this.accentMat.emissive.set(accentHex);
+    this.armorMat.emissive.set(accentHex);
 
     if (isCasting) this.castTimer = Math.max(this.castTimer, 0.15);
     else this.castTimer = Math.max(0, this.castTimer - dt);
@@ -284,28 +334,37 @@ export class MechaMaiden {
 
     this.legL.rotation.x = grounded ? legSwing : -0.35;
     this.legR.rotation.x = grounded ? -legSwing : 0.25;
-    this.bodyPivot.position.y = 0.92 + (grounded ? Math.abs(Math.sin(stride)) * 0.06 * runFactor + Math.sin(elapsed * 2.5) * 0.02 : 0.08);
-    this.bodyPivot.rotation.x = runFactor * -0.18;
+    this.bodyPivot.position.y =
+      0.94 + (grounded ? Math.abs(Math.sin(stride)) * 0.055 * runFactor + Math.sin(elapsed * 2.5) * 0.018 : 0.08);
+    this.bodyPivot.rotation.x = runFactor * -0.16;
 
-    // Casting raises gauntleted right arm & spins left holographic seal
     const castRaise = Math.min(1, this.castTimer * 4);
-    this.armL.rotation.x = -legSwing * 0.65 - castRaise * 0.95;
-    this.armL.rotation.z = -0.14 - castRaise * 0.35;
-    this.armR.rotation.x = legSwing * 0.55 - castRaise * 1.15;
-    this.armR.rotation.z = 0.12 + castRaise * 0.25;
+    this.armL.rotation.x = -legSwing * 0.6 - castRaise * 0.9;
+    this.armL.rotation.z = -0.12 - castRaise * 0.32;
+    this.armR.rotation.x = legSwing * 0.5 - castRaise * 1.1;
+    this.armR.rotation.z = 0.10 + castRaise * 0.24;
     this.wristSeal.rotation.y = elapsed * (isCasting ? 7.5 : 1.8);
     this.wristSeal.scale.setScalar(isCasting ? 1.55 : 0.85);
 
-    // Silver hair & cyber wings flutter dynamically with movement speed
+    // Secondary hair & ribbon lag inertia ("身体先定、衣发后停")
+    const dYaw = yaw - this.prevYaw;
+    this.prevYaw = yaw;
+    this.hairLagVel += (-dYaw * 6.5 - this.hairLagYaw * 24 - this.hairLagVel * 5.2) * dt;
+    this.hairLagYaw = THREE.MathUtils.clamp(this.hairLagYaw + this.hairLagVel * dt, -0.55, 0.55);
+
+    this.hairLagGroup.rotation.y = this.hairLagYaw;
+    this.hairLagGroup.rotation.x = runFactor * 0.35 + Math.sin(elapsed * 3.1) * 0.06;
     for (let i = 0; i < this.hairStrands.length; i++) {
       const s = this.hairStrands[i];
-      s.rotation.x = 0.18 + runFactor * 0.42 + Math.sin(elapsed * 3.8 + i * 0.55) * (0.06 + runFactor * 0.10);
+      s.rotation.x = runFactor * 0.38 + Math.sin(elapsed * 3.8 + i * 0.55) * (0.05 + runFactor * 0.09);
+      s.rotation.y = this.hairLagYaw * 0.7;
     }
+
     const wingBeat = Math.sin(elapsed * (3.2 + runFactor * 4)) * 0.12;
-    this.wingL.rotation.y = -0.24 - wingBeat - runFactor * 0.18;
-    this.wingR.rotation.y = 0.24 + wingBeat + runFactor * 0.18;
-    this.haloRing.rotation.z = elapsed * 1.4;
-    this.saberBlade.visible = true;
+    this.wingL.rotation.y = -0.22 - wingBeat - runFactor * 0.16;
+    this.wingR.rotation.y = 0.22 + wingBeat + runFactor * 0.16;
+    this.haloOuter.rotation.z = elapsed * 1.4;
+    this.haloInner.rotation.z = -elapsed * 2.1;
 
     this.shieldAura.visible = isShielding;
     if (isShielding) {

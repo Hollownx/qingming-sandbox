@@ -53,9 +53,8 @@ export class InputController {
       if (e.button === 0) {
         if (this.lockable && document.pointerLockElement !== dom) {
           dom.requestPointerLock?.();
-        } else {
-          this.leftDown = true;
         }
+        this.leftDown = true;
       }
       if (e.button === 2) this.rightDown = true;
     });

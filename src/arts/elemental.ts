@@ -263,6 +263,7 @@ export class ElementalArts {
   }
 
   // 👍 翠绿轨道光束轰击（玩家高能激光）
+  onImpact?: (pos: THREE.Vector3, colorHex: string, scale: number) => void;
   private playerBeamTimer = 0;
   private playerBeamGroup: THREE.Group | null = null;
   private playerBeamCore: THREE.Mesh | null = null;
@@ -283,12 +284,12 @@ export class ElementalArts {
       cyl.rotateX(Math.PI / 2);
       this.playerBeamCore = new THREE.Mesh(
         cyl,
-        new THREE.MeshBasicMaterial({ color: 0xecfdf5, transparent: true, opacity: 0.96 })
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98 })
       );
       this.playerBeamGlow = new THREE.Mesh(
         cyl,
         new THREE.MeshBasicMaterial({
-          color: 0x34f5a5,
+          color: 0x10b981,
           transparent: true,
           opacity: 0.45,
           blending: THREE.AdditiveBlending,
@@ -304,13 +305,14 @@ export class ElementalArts {
     this.playerBeamGroup.position.copy(start);
     this.playerBeamGroup.lookAt(target);
     this.playerBeamGroup.visible = true;
-    this.playerBeamCore?.scale.set(0.28, 0.28, len);
+    this.playerBeamCore?.scale.set(0.24, 0.24, len);
     this.playerBeamGlow?.scale.set(0.95, 0.95, len);
     this.playerBeamTimer = 0.26;
 
     terrain.digCrater(target.x, target.z, 2.4, 0.4);
     rigid.blast(target, 5.2, 190, 0.55);
     vfx.burst(target, '#34f5a5', 14, 10, 0.25);
+    this.onImpact?.(target, '#34f5a5', 0.95);
     onBossHit?.(target, 58);
   }
 
@@ -325,6 +327,7 @@ export class ElementalArts {
     terrain.digCrater(pos.x, pos.z, 8.5, 2.2);
     rigid.blast(pos, 18, 32, 0.8);
     vfx.burst(pos, '#9fd6ff', 70, 22, 0.55);
+    this.onImpact?.(pos, '#38bdf8', 2.4);
     onBossHit?.(pos, 260);
   }
 
@@ -369,6 +372,7 @@ export class ElementalArts {
             rigid.blast(pr.pos, r, 10 + pr.charge * 16, 0.55);
             terrain.ignite(pr.pos.x, pr.pos.z, r * 0.85, true);
             vfx.burst(pr.pos, '#ff7a1c', 36, 13, 0.42);
+            this.onImpact?.(pr.pos, '#ff7a1c', 1.2 + pr.charge);
             onExplosionSound(pr.charge > 0.5);
             onBossHit?.(pr.pos, 60 + pr.charge * 110);
             this.scene.remove(pr.mesh);
@@ -396,6 +400,7 @@ export class ElementalArts {
           terrain.digCrater(pr.pos.x, pr.pos.z, 3.8 + pr.charge * 3.2, 0.9 + pr.charge);
           rigid.blast(pr.pos, r, 18 + pr.charge * 18, 0.75);
           vfx.burst(pr.pos, '#4eb3ff', 52, 18, 0.45);
+          this.onImpact?.(pr.pos, '#38bdf8', 1.7 + pr.charge);
           onExplosionSound(true);
           onBossHit?.(pr.pos, 150 + pr.charge * 150);
           this.scene.remove(pr.mesh);

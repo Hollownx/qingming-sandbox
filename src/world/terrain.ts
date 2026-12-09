@@ -126,17 +126,17 @@ export class CultivationTerrain {
           vec2 mUv = (vWorldPos.xz + uHalf) * uInvSize;
           vec4 st = texture2D(tState, clamp(mUv, 0.001, 0.999));
           float h = vWorldPos.y;
-          vec3 fresh = mix(vec3(0.16, 0.48, 0.30), vec3(0.34, 0.68, 0.36), smoothstep(0.0, 5.0, h));
-          vec3 peakRock = vec3(0.28, 0.36, 0.44);
-          vec3 shore = vec3(0.46, 0.42, 0.32);
+          vec3 fresh = mix(vec3(0.09, 0.23, 0.16), vec3(0.16, 0.34, 0.21), smoothstep(0.0, 5.0, h));
+          vec3 peakRock = vec3(0.15, 0.20, 0.26);
+          vec3 shore = vec3(0.22, 0.21, 0.18);
           vec3 col = mix(shore, fresh, smoothstep(-0.35, 0.35, h));
           col = mix(col, peakRock, smoothstep(5.5, 16.0, h));
-          // 青石道与灵能导轨着色
+          // 湿润青石古道与灵能导轨着色
           float pathD = abs(vWorldPos.x - sin(vWorldPos.z * 0.08) * 3.0);
           float onRoad = (1.0 - smoothstep(1.2, 2.5, pathD)) * step(-28.0, vWorldPos.z) * step(vWorldPos.z, 26.0);
           float circuit = smoothstep(0.92, 0.99, sin(vWorldPos.z * 2.4)) * (1.0 - smoothstep(0.25, 0.55, pathD));
-          col = mix(col, vec3(0.62, 0.67, 0.74), onRoad);
-          col += vec3(0.18, 0.85, 0.72) * circuit * onRoad * 0.55;
+          col = mix(col, vec3(0.28, 0.32, 0.38), onRoad);
+          col += vec3(0.08, 0.45, 0.42) * circuit * onRoad * 0.5;
           // 焦黑、寒冰、余烬
           col = mix(col, vec3(0.11, 0.09, 0.08), st.r);
           col = mix(col, vec3(0.75, 0.92, 1.00), st.g * 0.88);
@@ -154,11 +154,11 @@ export class CultivationTerrain {
     const wGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
     wGeo.rotateX(-Math.PI / 2);
     const wMat = new THREE.MeshStandardMaterial({
-      color: 0x0f766e,
-      metalness: 0.76,
-      roughness: 0.14,
+      color: 0x0b3b49,
+      metalness: 0.80,
+      roughness: 0.16,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.85,
     });
     this.waterMesh = new THREE.Mesh(wGeo, wMat);
     this.waterMesh.position.y = WATER_LEVEL;

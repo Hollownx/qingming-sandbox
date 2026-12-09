@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RigidWorld } from '../physics/rigid';
 import { VfxSystem } from '../vfx/particles';
 import { CultivationTerrain } from '../world/terrain';
+import { buildPioneerMechaRig } from './pioneerMesh';
 
 interface BossOrb {
   mesh: THREE.Mesh;
@@ -11,26 +12,24 @@ interface BossOrb {
 }
 
 /**
- * 魔神傀儡 · 先驱零式 (Pioneer-01 Cyber Mecha Boss):
- * - 白银装甲 + 钛黑骨架 + 镀金 V-Fin 冠饰 + 猩红复眼 + 浮游机翼喷口
- * - 三种招式循环：猩红等离火球（可御剑劈碎）、大地机甲震踏、斜向「翠绿轨道光束」扫射
+ * 魔神傀儡 · 先驱零式 (Pioneer-01 Colossal Cyber Mecha Boss):
+ * - 雕刻级机甲网格（斜切驾驶舱胸甲、涡轮核心、黄金 V-Fin 冠饰、步进式肩部轨道炮、反曲机械足与五叶空气动力光翼）
+ * - 三态招式：猩红星核弹幕（可御剑劈碎）、机甲重踏震波、纯白内芯「翠绿轨道光束」斜向扫射
  */
 export class DemonGuardian {
-  readonly root = new THREE.Group();
+  readonly root: THREE.Group;
   hp = 2000;
   readonly maxHp = 2000;
   phaseText = '高天巡航 · PIONEER-01';
   active = false;
 
-  private headGroup = new THREE.Group();
-  private armL = new THREE.Group();
-  private armR = new THREE.Group();
-  private legL = new THREE.Group();
-  private legR = new THREE.Group();
-  private wingL = new THREE.Group();
-  private wingR = new THREE.Group();
-  private visorMat: THREE.MeshStandardMaterial;
-  private coreMat: THREE.MeshStandardMaterial;
+  private headGroup: THREE.Group;
+  private armL: THREE.Group;
+  private armR: THREE.Group;
+  private legL: THREE.Group;
+  private legR: THREE.Group;
+  private wingL: THREE.Group;
+  private wingR: THREE.Group;
   private beamGroup = new THREE.Group();
   private beamCore: THREE.Mesh;
   private beamGlow: THREE.Mesh;
@@ -47,77 +46,19 @@ export class DemonGuardian {
   private shockOn = false;
   private beamHitCooldown = 0;
 
+  onImpact?: (pos: THREE.Vector3, colorHex: string, scale: number) => void;
+
   constructor(private scene: THREE.Scene) {
-    const whitePlate = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
-      metalness: 0.78,
-      roughness: 0.20,
-    });
-    const darkFrame = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      metalness: 0.90,
-      roughness: 0.26,
-    });
-    const goldTrim = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      metalness: 0.92,
-      roughness: 0.16,
-    });
-    this.visorMat = new THREE.MeshStandardMaterial({
-      color: 0xff2a4b,
-      emissive: 0xff1e42,
-      emissiveIntensity: 2.2,
-    });
-    this.coreMat = new THREE.MeshStandardMaterial({
-      color: 0x34f5a5,
-      emissive: 0x10b981,
-      emissiveIntensity: 1.8,
-    });
+    const rig = buildPioneerMechaRig();
+    this.root = rig.root;
+    this.headGroup = rig.headGroup;
+    this.armL = rig.armL;
+    this.armR = rig.armR;
+    this.legL = rig.legL;
+    this.legR = rig.legR;
+    this.wingL = rig.wingL;
+    this.wingR = rig.wingR;
 
-    // Armored torso + chest emerald orbital emitter
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.0, 2.2), whitePlate);
-    torso.position.y = 6.4;
-    torso.castShadow = true;
-    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.8, 2.45), darkFrame);
-    chestPlate.position.y = 7.0;
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 1), this.coreMat);
-    core.position.set(0, 6.8, 1.2);
-    const goldCollar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.45, 2.5), goldTrim);
-    goldCollar.position.y = 8.15;
-    this.root.add(torso, chestPlate, core, goldCollar);
-
-    // Mecha head + V-Fin + piercing red eyes
-    this.headGroup.position.set(0, 9.25, 0);
-    const helm = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.45, 1.65), whitePlate);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.28, 0.16), this.visorMat);
-    visor.position.set(0, 0.05, 0.82);
-    const finL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.12), goldTrim);
-    finL.position.set(-0.75, 0.85, 0.72);
-    finL.rotation.z = -0.45;
-    const finR = finL.clone();
-    finR.position.x = 0.75;
-    finR.rotation.z = 0.45;
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.9, 4), goldTrim);
-    crest.position.set(0, 1.05, 0.4);
-    this.headGroup.add(helm, visor, finL, finR, crest);
-    this.root.add(this.headGroup);
-
-    // Shoulder cannon pods + heavy arms
-    this.buildArm(this.armL, -2.55, whitePlate, darkFrame, goldTrim);
-    this.buildArm(this.armR, 2.55, whitePlate, darkFrame, goldTrim);
-    this.root.add(this.armL, this.armR);
-
-    // Mechanical legs
-    this.buildLeg(this.legL, -1.15, whitePlate, darkFrame);
-    this.buildLeg(this.legR, 1.15, whitePlate, darkFrame);
-    this.root.add(this.legL, this.legR);
-
-    // High-mobility white/emerald wing thrusters
-    this.buildWing(this.wingL, -1, whitePlate, goldTrim);
-    this.buildWing(this.wingR, 1, whitePlate, goldTrim);
-    this.root.add(this.wingL, this.wingR);
-
-    // Ground slam shock ring
     const ringGeo = new THREE.RingGeometry(0.8, 1.4, 36);
     ringGeo.rotateX(-Math.PI / 2);
     this.shockRing = new THREE.Mesh(
@@ -127,32 +68,27 @@ export class DemonGuardian {
     this.shockRing.visible = false;
     scene.add(this.shockRing);
 
-    // Diagonal Emerald Orbital Beam (global scene coordinates)
-    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
+    // Diagonal Emerald Orbital Beam with white-hot core (HDR) + emerald plasma sleeve
+    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true);
     unitCyl.translate(0, 0.5, 0);
     unitCyl.rotateX(Math.PI / 2);
     this.beamCore = new THREE.Mesh(
       unitCyl,
-      new THREE.MeshBasicMaterial({ color: 0xecfdf5, transparent: true, opacity: 0.96 })
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98 })
     );
     this.beamGlow = new THREE.Mesh(
       unitCyl,
       new THREE.MeshBasicMaterial({
-        color: 0x34f5a5,
+        color: 0x10b981,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.48,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     this.beamWarning = new THREE.Mesh(
       unitCyl,
-      new THREE.MeshBasicMaterial({
-        color: 0xff2a4b,
-        transparent: true,
-        opacity: 0.55,
-        depthWrite: false,
-      })
+      new THREE.MeshBasicMaterial({ color: 0xff2a4b, transparent: true, opacity: 0.55, depthWrite: false })
     );
     this.beamGroup.add(this.beamGlow, this.beamCore, this.beamWarning);
     this.beamGroup.visible = false;
@@ -160,59 +96,6 @@ export class DemonGuardian {
 
     this.root.visible = false;
     scene.add(this.root);
-  }
-
-  private buildArm(
-    group: THREE.Group,
-    x: number,
-    whiteMat: THREE.Material,
-    darkMat: THREE.Material,
-    goldMat: THREE.Material
-  ): void {
-    group.position.set(x, 7.6, 0);
-    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 2.0), whiteMat);
-    pauldron.castShadow = true;
-    const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 2.4, 10), darkMat);
-    cannon.rotation.x = Math.PI * 0.5;
-    cannon.position.set(0, 0.95, 0.5);
-    const emitter = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 6, 16), this.coreMat);
-    emitter.position.set(0, 0.95, 1.7);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.3, 1.0), darkMat);
-    upper.position.y = -1.6;
-    const forearm = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.5, 1.35), whiteMat);
-    forearm.position.y = -3.7;
-    forearm.castShadow = true;
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.35, 1.42), goldMat);
-    trim.position.y = -4.6;
-    group.add(pauldron, cannon, emitter, upper, forearm, trim);
-  }
-
-  private buildLeg(group: THREE.Group, x: number, whiteMat: THREE.Material, darkMat: THREE.Material): void {
-    group.position.set(x, 4.4, 0);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.1, 1.25), darkMat);
-    thigh.position.y = -1.0;
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.4, 1.65), whiteMat);
-    shin.position.y = -3.1;
-    shin.castShadow = true;
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.65, 2.4), darkMat);
-    foot.position.set(0, -4.1, 0.35);
-    group.add(thigh, shin, foot);
-  }
-
-  private buildWing(group: THREE.Group, side: -1 | 1, whiteMat: THREE.Material, goldMat: THREE.Material): void {
-    group.position.set(side * 1.4, 7.2, -1.1);
-    for (let i = 0; i < 4; i++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(4.4 - i * 0.65, 0.55, 0.22), whiteMat);
-      blade.position.set(side * (2.5 + i * 0.15), 1.4 - i * 0.95, -0.35 * i);
-      blade.rotation.z = side * (0.42 - i * 0.22);
-      blade.rotation.y = side * 0.28;
-      blade.castShadow = true;
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(4.0 - i * 0.6, 0.12, 0.26), i === 0 ? goldMat : this.coreMat);
-      trim.position.copy(blade.position);
-      trim.position.y -= 0.25;
-      trim.rotation.copy(blade.rotation);
-      group.add(blade, trim);
-    }
   }
 
   spawnOrReset(heightAt: (x: number, z: number) => number): void {
@@ -237,12 +120,14 @@ export class DemonGuardian {
     const d = pos.distanceTo(this.root.position.clone().add(new THREE.Vector3(0, 6, 0)));
     if (d > 8.5) return;
     this.hp = Math.max(0, this.hp - amount);
-    vfx.burst(pos, '#34f5a5', 14, 7);
+    vfx.burst(pos, '#38bdf8', 14, 7);
     if (this.hp <= 0) {
       this.active = false;
       this.beamGroup.visible = false;
       this.phaseText = '机甲 核心崩解';
-      vfx.burst(this.root.position.clone().add(new THREE.Vector3(0, 6, 0)), '#34f5a5', 70, 19);
+      const boomCenter = this.root.position.clone().add(new THREE.Vector3(0, 6, 0));
+      vfx.burst(boomCenter, '#34f5a5', 70, 19);
+      this.onImpact?.(boomCenter, '#ff4d6d', 2.6);
       this.root.visible = false;
     }
   }
@@ -255,6 +140,7 @@ export class DemonGuardian {
         o.alive = false;
         this.scene.remove(o.mesh);
         vfx.burst(o.pos, '#38bdf8', 26, 11);
+        this.onImpact?.(o.pos, '#38bdf8', 1.2);
         this.hp = Math.max(0, this.hp - 120);
         this.phaseText = '斩落星核 · 机甲硬直！';
         this.state = 'stun';
@@ -276,7 +162,7 @@ export class DemonGuardian {
     if (isWarning) {
       this.beamWarning.scale.set(0.14, 0.14, len);
     } else {
-      this.beamCore.scale.set(radius * 0.42, radius * 0.42, len);
+      this.beamCore.scale.set(radius * 0.36, radius * 0.36, len);
       this.beamGlow.scale.set(radius, radius, len);
     }
   }
@@ -365,6 +251,7 @@ export class DemonGuardian {
         terrain.digCrater(slamPos.x, slamPos.z, 5.4, 1.4);
         rigid.blast(slamPos, 9, 420, 0.55);
         vfx.burst(slamPos, '#34f5a5', 42, 14);
+        this.onImpact?.(slamPos, '#ff4d6d', 1.8);
         this.shockOn = true;
         this.shockRadius = 1.0;
         this.shockRing.position.set(slamPos.x, terrain.heightAt(slamPos.x, slamPos.z) + 0.15, slamPos.z);
@@ -391,20 +278,17 @@ export class DemonGuardian {
       }
     } else if (this.state === 'beamFire') {
       this.beamStart.copy(this.root.position).add(new THREE.Vector3(0, 7.6, 0));
-      // Sweep the ground impact point smoothly across the battlefield
       const sweep = new THREE.Vector3(Math.sin(elapsed * 2.4) * 5.2, 0, Math.cos(elapsed * 1.9) * 3.5);
       const impact = this.beamEnd.clone().addScaledVector(sweep, 0.25);
       impact.y = terrain.heightAt(impact.x, impact.z) + 0.2;
       this.positionBeam(this.beamStart, impact, 1.15 + Math.sin(elapsed * 24) * 0.15, false);
 
-      if (Math.random() < 0.65) {
-        vfx.burst(impact, '#34f5a5', 5, 8);
-      }
+      if (Math.random() < 0.65) vfx.burst(impact, '#34f5a5', 5, 8);
       if (this.beamHitCooldown <= 0) {
         this.beamHitCooldown = 0.16;
         terrain.digCrater(impact.x, impact.z, 2.2, 0.35);
         rigid.blast(impact, 4.5, 160, 0.45);
-        // Check distance from player to beam segment
+        this.onImpact?.(impact, '#34f5a5', 0.9);
         const closest = new THREE.Line3(this.beamStart, impact).closestPointToPoint(playerPos, true, new THREE.Vector3());
         if (closest.distanceTo(playerPos) < 2.2) {
           const mult = playerShielding ? 0.22 : 1;
@@ -449,6 +333,7 @@ export class DemonGuardian {
         terrain.digCrater(o.pos.x, o.pos.z, 3.6, 1.0);
         rigid.blast(o.pos, 7.5, 340, 0.55);
         vfx.burst(o.pos, '#ff3366', 36, 12);
+        this.onImpact?.(o.pos, '#ff4d6d', 1.45);
         if (o.pos.distanceTo(playerPos) < 4.8) {
           onDamagePlayer(18 * mult, o.vel.clone().normalize().multiplyScalar(11 * mult).setY(5));
         }
@@ -458,14 +343,21 @@ export class DemonGuardian {
   }
 
   private spawnOrb(playerPos: THREE.Vector3): void {
-    const mesh = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.05, 1),
-      new THREE.MeshBasicMaterial({ color: 0xff2a4b })
+    // Complementary crimson core orb framed inside a bright white inner flash
+    const orb = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.65, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
     );
+    const shell = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(1.12, 1),
+      new THREE.MeshBasicMaterial({ color: 0xff2a4b, transparent: true, opacity: 0.72, wireframe: true })
+    );
+    orb.add(core, shell);
     const start = this.root.position.clone().add(new THREE.Vector3(0, 8.6, 0));
-    mesh.position.copy(start);
-    this.scene.add(mesh);
+    orb.position.copy(start);
+    this.scene.add(orb);
     const vel = playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(start).normalize().multiplyScalar(23);
-    this.orbs.push({ mesh, pos: start, vel, alive: true });
+    this.orbs.push({ mesh: orb as unknown as THREE.Mesh, pos: start, vel, alive: true });
   }
 }
