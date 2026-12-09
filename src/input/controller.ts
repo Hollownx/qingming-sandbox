@@ -3,7 +3,10 @@ export interface FrameInput {
   moveZ: number;
   sprint: boolean;
   jump: boolean;
+  ascendHeld: boolean;
+  descendHeld: boolean;
   dash: boolean;
+  toggleFlightPressed: boolean;
   lookX: number;
   lookY: number;
   castHeld: boolean;
@@ -89,7 +92,7 @@ export class InputController {
     const keyCodes = [
       'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5',
       'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0',
-      'KeyT', 'KeyQ', 'KeyF',
+      'KeyT', 'KeyQ', 'KeyF', 'KeyZ', 'KeyX', 'KeyU', 'KeyN',
     ];
     let selectIndex: number | null = null;
     for (let i = 0; i < keyCodes.length; i++) {
@@ -108,7 +111,10 @@ export class InputController {
       moveZ: mz,
       sprint: k.has('ShiftLeft') || k.has('ShiftRight'),
       jump: this.pressed.has('Space'),
+      ascendHeld: k.has('Space'),
+      descendHeld: k.has('KeyC') || k.has('ControlLeft'),
       dash: this.pressed.has('ShiftLeft') || this.pressed.has('ShiftRight'),
+      toggleFlightPressed: this.pressed.has('KeyE'),
       lookX: this.dx * 0.0022,
       lookY: this.dy * 0.0022,
       castHeld: this.leftDown,

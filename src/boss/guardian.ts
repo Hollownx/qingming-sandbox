@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import type { BossId, SectId } from '../types';
 import { RigidWorld } from '../physics/rigid';
 import { VfxSystem } from '../vfx/particles';
 import { CultivationTerrain } from '../world/terrain';
-import { buildPioneerMechaRig } from './pioneerMesh';
+import { applyBossTheme, BOSS_ROSTER, buildDharmaWheelMesh } from './bossVariants';
+import { buildPioneerMechaRig, type PioneerMechaRig } from './pioneerMesh';
 
 interface BossOrb {
   mesh: THREE.Mesh;
@@ -18,10 +20,21 @@ interface BossOrb {
  */
 export class DemonGuardian {
   readonly root: THREE.Group;
+  private rig: PioneerMechaRig;
+  private dharmaWheel: THREE.Group;
+  private wheelAngle = 0;
+  private wheelTargetAngle = 0;
+
+  bossId: BossId = 'pioneer';
+  bossName = BOSS_ROSTER.pioneer.name;
   hp = 2000;
-  readonly maxHp = 2000;
-  phaseText = '高天巡航 · PIONEER-01';
+  maxHp = 2000;
+  posture = 600;
+  maxPosture = 600;
+  phaseText = BOSS_ROSTER.pioneer.titlePhase;
   active = false;
+  adaptedSect: SectId | null = null;
+  private sectAcc: Record<SectId, number> = { sword: 0, thunder: 0, elements: 0, karma: 0 };
 
   private headGroup: THREE.Group;
   private armL: THREE.Group;
@@ -47,17 +60,21 @@ export class DemonGuardian {
   private beamHitCooldown = 0;
 
   onImpact?: (pos: THREE.Vector3, colorHex: string, scale: number) => void;
+  onCallout?: (text: string, color: string) => void;
 
   constructor(private scene: THREE.Scene) {
-    const rig = buildPioneerMechaRig();
-    this.root = rig.root;
-    this.headGroup = rig.headGroup;
-    this.armL = rig.armL;
-    this.armR = rig.armR;
-    this.legL = rig.legL;
-    this.legR = rig.legR;
-    this.wingL = rig.wingL;
-    this.wingR = rig.wingR;
+    this.rig = buildPioneerMechaRig();
+    this.root = this.rig.root;
+    this.headGroup = this.rig.headGroup;
+    this.armL = this.rig.armL;
+    this.armR = this.rig.armR;
+    this.legL = this.rig.legL;
+    this.legR = this.rig.legR;
+    this.wingL = this.rig.wingL;
+    this.wingR = this.rig.wingR;
+
+    this.dharmaWheel = buildDharmaWheelMesh();
+    this.root.add(this.dharmaWheel);
 
     const ringGeo = new THREE.RingGeometry(0.8, 1.4, 36);
     ringGeo.rotateX(-Math.PI / 2);
@@ -98,36 +115,89 @@ export class DemonGuardian {
     scene.add(this.root);
   }
 
-  spawnOrReset(heightAt: (x: number, z: number) => number): void {
-    this.hp = this.maxHp;
+  setPreviewPose(heightAt: (x: number, z: number) => number, bossId: BossId = this.bossId): void {
+    this.bossId = bossId;
+    applyBossTheme(this.rig, this.dharmaWheel, bossId);
+    this.root.position.set(0, heightAt(0, -26), -26);
+    this.root.rotation.y = 0;
+    this.root.visible = true;
+  }
+
+  spawnOrReset(heightAt: (x: number, z: number) => number, bossId: BossId = this.bossId): void {
+    const profile = BOSS_ROSTER[bossId];
+    this.bossId = bossId;
+    this.bossName = profile.name;
+    this.maxHp = profile.maxHp;
+    this.hp = profile.maxHp;
+    this.maxPosture = profile.maxPosture;
+    this.posture = profile.maxPosture;
+    this.adaptedSect = null;
+    this.sectAcc = { sword: 0, thunder: 0, elements: 0, karma: 0 };
+    this.wheelAngle = 0;
+    this.wheelTargetAngle = 0;
+
+    applyBossTheme(this.rig, this.dharmaWheel, bossId);
+    (this.beamGlow.material as THREE.MeshBasicMaterial).color.set(profile.beamHex);
+    (this.shockRing.material as THREE.MeshBasicMaterial).color.set(profile.coreHex);
+
     this.active = true;
-    const z = -26;
-    const x = 0;
-    const y = heightAt(x, z);
-    this.root.position.set(x, y, z);
+    const y = heightAt(0, -26);
+    this.root.position.set(0, y, -26);
     this.root.rotation.y = 0;
     this.root.visible = true;
     this.state = 'chase';
     this.atkCooldown = 1.6;
     this.beamGroup.visible = false;
-    this.phaseText = '高天巡航 · PIONEER-01';
+    this.phaseText = profile.titlePhase;
     for (const o of this.orbs) this.scene.remove(o.mesh);
     this.orbs = [];
   }
 
-  takeDamage(pos: THREE.Vector3, amount: number, vfx: VfxSystem): void {
+  takeDamage(pos: THREE.Vector3, amount: number, vfx: VfxSystem, sect: SectId = 'sword'): void {
     if (!this.active) return;
-    const d = pos.distanceTo(this.root.position.clone().add(new THREE.Vector3(0, 6, 0)));
-    if (d > 8.5) return;
-    this.hp = Math.max(0, this.hp - amount);
+    const center = this.root.position.clone().add(new THREE.Vector3(0, 6, 0));
+    if (pos.distanceTo(center) > 8.5) return;
+
+    let dmg = amount;
+    if (this.bossId === 'mahoraga') {
+      if (this.adaptedSect === sect && this.state !== 'stun') {
+        dmg *= 0.4;
+      } else {
+        this.sectAcc[sect] += amount;
+        if (this.sectAcc[sect] >= 320 && this.adaptedSect !== sect) {
+          this.adaptedSect = sect;
+          this.sectAcc[sect] = 0;
+          this.wheelTargetAngle += Math.PI * 0.25;
+          this.phaseText = `法轮旋转 · 已适应[${sect}]！`;
+          this.onCallout?.('法轮旋转 · 已适应当前流派！请切换神通', '#fde047');
+        }
+      }
+    }
+
+    if (this.state === 'stun') dmg *= 1.45;
+    this.hp = Math.max(0, this.hp - dmg);
+    this.posture = Math.max(0, this.posture - dmg * 0.45);
     vfx.burst(pos, '#38bdf8', 14, 7);
+
+    if (this.posture <= 0 && this.state !== 'stun' && this.hp > 0) {
+      this.state = 'stun';
+      this.timer = 3.2;
+      this.beamGroup.visible = false;
+      this.adaptedSect = null;
+      this.posture = this.maxPosture;
+      this.hp = Math.max(0, this.hp - 180);
+      this.phaseText = '架势崩解 · 核心裸露！';
+      this.onCallout?.('⚡ 架势崩解！全神通破防暴击', '#f59e0b');
+      this.onImpact?.(center, '#f59e0b', 2.2);
+    }
+
     if (this.hp <= 0) {
       this.active = false;
       this.beamGroup.visible = false;
-      this.phaseText = '机甲 核心崩解';
-      const boomCenter = this.root.position.clone().add(new THREE.Vector3(0, 6, 0));
-      vfx.burst(boomCenter, '#34f5a5', 70, 19);
-      this.onImpact?.(boomCenter, '#ff4d6d', 2.6);
+      this.phaseText = '神躯 核心崩解';
+      this.onCallout?.(`🏆 斩灭 ${this.bossName}！`, '#34f5a5');
+      vfx.burst(center, '#34f5a5', 70, 19);
+      this.onImpact?.(center, '#ff4d6d', 2.6);
       this.root.visible = false;
     }
   }
@@ -180,7 +250,13 @@ export class DemonGuardian {
     if (!this.active) return;
 
     const hpFrac = this.hp / this.maxHp;
-    const speedMult = hpFrac < 0.35 ? 1.65 : hpFrac < 0.7 ? 1.3 : 1.0;
+    const baseSpd = BOSS_ROSTER[this.bossId].speedMult;
+    const speedMult = (hpFrac < 0.35 ? 1.55 : hpFrac < 0.7 ? 1.25 : 1.0) * baseSpd;
+
+    if (this.dharmaWheel.visible) {
+      this.wheelAngle = THREE.MathUtils.lerp(this.wheelAngle, this.wheelTargetAngle, Math.min(1, dt * 7));
+      this.dharmaWheel.rotation.z = this.wheelAngle + Math.sin(elapsed * 1.2) * 0.04;
+    }
 
     const toPlayer = new THREE.Vector3(playerPos.x - this.root.position.x, 0, playerPos.z - this.root.position.z);
     const dist = toPlayer.length();

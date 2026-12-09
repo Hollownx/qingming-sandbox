@@ -11,9 +11,30 @@ export interface PlayerRigState {
   pitch: number;
   grounded: boolean;
   airJumps: number;
+  isFlying: boolean;
+  flightBank: number;
+  lastSpaceTime: number;
   nadirPhase: 'idle' | 'rise' | 'fall';
   nadirTarget: THREE.Vector3;
   shake: number;
+}
+
+export function setFlightMode(
+  rig: PlayerRigState,
+  on: boolean,
+  onSpark: (pos: THREE.Vector3) => void,
+  onSound: () => void
+): void {
+  if (rig.isFlying === on) return;
+  rig.isFlying = on;
+  rig.flightBank = 0;
+  if (on) {
+    rig.grounded = false;
+    rig.playerVel.y = Math.max(rig.playerVel.y, 9.5);
+    rig.playerPos.y += 0.6;
+    onSpark(rig.playerPos);
+    onSound();
+  }
 }
 
 export function stepPlayerRigMotion(
@@ -29,9 +50,22 @@ export function stepPlayerRigMotion(
   if (!modalOpen) {
     rig.yaw -= inp.lookX;
     rig.pitch = Math.max(-1.15, Math.min(0.85, rig.pitch - inp.lookY));
+
+    if (inp.toggleFlightPressed) {
+      setFlightMode(rig, !rig.isFlying, onJumpSpark, onDashSound);
+    } else if (inp.jump) {
+      const nowMs = performance.now();
+      if (nowMs - rig.lastSpaceTime < 320) {
+        setFlightMode(rig, !rig.isFlying, onJumpSpark, onDashSound);
+        rig.lastSpaceTime = 0;
+      } else {
+        rig.lastSpaceTime = nowMs;
+      }
+    }
   }
 
   if (rig.nadirPhase === 'rise') {
+    rig.isFlying = false;
     rig.playerPos.y += 42 * dt;
     return;
   }
@@ -47,6 +81,45 @@ export function stepPlayerRigMotion(
     return;
   }
 
+  if (rig.isFlying) {
+    const fwd3 = new THREE.Vector3(
+      -Math.sin(rig.yaw) * Math.cos(rig.pitch),
+      Math.sin(rig.pitch),
+      -Math.cos(rig.yaw) * Math.cos(rig.pitch)
+    );
+    const right = new THREE.Vector3(Math.cos(rig.yaw), 0, -Math.sin(rig.yaw));
+    const flyDir = fwd3.multiplyScalar(inp.moveZ).addScaledVector(right, inp.moveX);
+    if (flyDir.lengthSq() > 0) flyDir.normalize();
+
+    const flySpeed = inp.sprint ? 36 : 20;
+    const vertCmd = (inp.ascendHeld ? 15 : 0) - (inp.descendHeld ? 15 : 0);
+    const desiredVel = flyDir.multiplyScalar(flySpeed);
+    desiredVel.y += vertCmd;
+
+    rig.playerVel.lerp(desiredVel, Math.min(1, dt * 6.5));
+    rig.flightBank = THREE.MathUtils.lerp(rig.flightBank, -inp.moveX * 0.42, Math.min(1, dt * 7));
+    rig.playerPos.addScaledVector(rig.playerVel, dt);
+    rig.playerPos.x = Math.max(-95, Math.min(95, rig.playerPos.x));
+    rig.playerPos.z = Math.max(-95, Math.min(95, rig.playerPos.z));
+    rig.playerPos.y = Math.min(85, rig.playerPos.y);
+
+    const floorY = Math.max(terrain.heightAt(rig.playerPos.x, rig.playerPos.z), WATER_LEVEL);
+    if (inp.descendHeld && rig.playerPos.y <= floorY + 0.35) {
+      rig.isFlying = false;
+      rig.flightBank = 0;
+      rig.playerPos.y = floorY;
+      rig.playerVel.y = 0;
+      rig.grounded = true;
+      rig.airJumps = 1;
+    } else if (rig.playerPos.y < floorY + 0.75) {
+      rig.playerPos.y = floorY + 0.75;
+      if (rig.playerVel.y < 0) rig.playerVel.y = 0;
+    }
+    rig.grounded = false;
+    return;
+  }
+
+  rig.flightBank = THREE.MathUtils.lerp(rig.flightBank, 0, Math.min(1, dt * 8));
   const fwd = new THREE.Vector3(-Math.sin(rig.yaw), 0, -Math.cos(rig.yaw));
   const right = new THREE.Vector3(Math.cos(rig.yaw), 0, -Math.sin(rig.yaw));
   const moveDir = fwd.multiplyScalar(inp.moveZ).addScaledVector(right, inp.moveX);
@@ -101,9 +174,15 @@ export function updateCameraRig(
   camera: THREE.PerspectiveCamera,
   terrain: CultivationTerrain
 ): void {
+  const wantFov = rig.isFlying ? (inp.sprint ? 74 : 66) : 62;
+  if (Math.abs(camera.fov - wantFov) > 0.05) {
+    camera.fov = THREE.MathUtils.lerp(camera.fov, wantFov, Math.min(1, realDt * 5));
+    camera.updateProjectionMatrix();
+  }
+
   rig.shake = Math.max(0, rig.shake - realDt * 1.8);
   if (mode === 'first') {
-    const eye = rig.playerPos.clone().add(new THREE.Vector3(0, 1.72, 0));
+    const eye = rig.playerPos.clone().add(new THREE.Vector3(0, rig.isFlying ? 1.9 : 1.72, 0));
     if (rig.shake > 0) {
       eye.add(new THREE.Vector3((Math.random() - 0.5) * rig.shake * 0.4, (Math.random() - 0.5) * rig.shake * 0.4, 0));
     }
@@ -112,8 +191,17 @@ export function updateCameraRig(
     return;
   }
 
-  const baseDist = mode === 'shoulder' ? 3.1 : inp.sprint ? 6.6 : 5.4;
-  const height = mode === 'shoulder' ? 1.85 : 2.25;
+  const baseDist =
+    mode === 'shoulder'
+      ? 3.1
+      : rig.isFlying
+        ? inp.sprint
+          ? 7.8
+          : 6.4
+        : inp.sprint
+          ? 6.6
+          : 5.4;
+  const height = mode === 'shoulder' ? 1.85 : rig.isFlying ? 2.55 : 2.25;
   const shoulderOffset = mode === 'shoulder' ? 0.85 : 0.62;
 
   const fwd = new THREE.Vector3(
@@ -136,9 +224,11 @@ export function updateCameraRig(
   }
   camera.position.copy(finalPos);
   camera.lookAt(pivot.clone().addScaledVector(fwd, 12));
+  if (rig.isFlying && Math.abs(rig.flightBank) > 0.005) {
+    camera.rotateZ(rig.flightBank * 0.14);
+  }
 }
 
-/** Iconic low-angle meadow vista for live-3D title screen (maiden right, path & peak ahead) */
 export function updateTitleCamera(
   elapsed: number,
   playerPos: THREE.Vector3,

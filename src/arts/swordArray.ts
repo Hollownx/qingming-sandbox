@@ -216,9 +216,10 @@ export class SwordArrayController {
       let wantScale = 1.0;
 
       if (form === 'SHIELD') {
+        wantScale = 0.48;
         const phi = Math.acos(1 - (2 * (i + 0.5)) / n);
         const th = Math.PI * (1 + Math.sqrt(5)) * i + elapsed * 2.6;
-        const r = 4.1;
+        const r = 2.55;
         this.tmpTarget.set(
           targetCenter.x + r * Math.sin(phi) * Math.cos(th),
           targetCenter.y + r * Math.cos(phi),
@@ -328,14 +329,8 @@ export class SwordArrayController {
       onBossHit?.(head, 16);
     }
 
-    // 护盾可视化
-    const shMat = this.shieldSphere.material as THREE.MeshBasicMaterial;
-    shMat.opacity = THREE.MathUtils.lerp(shMat.opacity, form === 'SHIELD' ? 0.25 : 0, Math.min(1, dt * 8));
-    this.shieldSphere.visible = shMat.opacity > 0.01;
-    if (this.shieldSphere.visible) {
-      this.shieldSphere.position.copy(targetCenter);
-      this.shieldSphere.rotation.y += dt * 1.4;
-    }
+    // 护盾可视化由 ProductionVfx 六边形力场接管，隐藏旧版绿线框球体
+    this.shieldSphere.visible = false;
 
     // 大庚法阵与金雷电弧
     this.skyCircleMat.uniforms.uTime.value = elapsed;

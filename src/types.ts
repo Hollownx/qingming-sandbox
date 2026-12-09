@@ -6,12 +6,12 @@ export type SwordForm = 'LOTUS' | 'DRAGON' | 'SHIELD' | 'DAGENG' | 'CLEAVE' | 'B
 
 export type CameraMode = 'third' | 'shoulder' | 'first';
 
+export type BossId = 'pioneer' | 'mahoraga' | 'ashking';
+
 export type ArtId =
   | 'sword_dragon'
-  | 'sword_shield'
   | 'sword_dageng'
   | 'cleave_sky'
-  | 'orbital_beam'
   | 'thunder_spear'
   | 'thunder_chain'
   | 'fire_talism'
@@ -19,7 +19,13 @@ export type ArtId =
   | 'gather_seal'
   | 'gaze_weight'
   | 'nadir_drop'
-  | 'time_karma';
+  | 'time_karma'
+  | 'sword_shield'
+  | 'orbital_beam'
+  | 'void_purple'
+  | 'singularity'
+  | 'domain_expand'
+  | 'wind_tornado';
 
 export interface ArtSpec {
   id: ArtId;
@@ -204,6 +210,50 @@ export const ARTS: ArtSpec[] = [
     desc: '高能翠绿轨道灵能束斜贯大地，瞬间凿穿巨型凹坑、炸飞残垣并对机甲造成连续高伤。',
     mode: 'hold',
   },
+  {
+    id: 'void_purple',
+    key: 'Z',
+    sect: 'karma',
+    name: '虚式茈',
+    enName: 'Hollow Purple',
+    color: '#c084fc',
+    castHint: '点击释放蓝红双球对撞融合，轰出紫色湮灭巨球洞穿全场',
+    desc: '苍蓝引力球与赫红斥力球在掌前螺旋对撞，坍缩为太虚紫极湮灭体直线摧毁沿途塔楼与机甲护甲。',
+    mode: 'tap',
+  },
+  {
+    id: 'singularity',
+    key: 'X',
+    sect: 'karma',
+    name: '太初奇点',
+    enName: 'Singularity',
+    color: '#fb923c',
+    castHint: '点击在准星处唤出黑洞吸积盘，卷聚碎石后白炽核坍爆',
+    desc: '制造强引力黑洞吞噬方圆二十米砖瓦与残骸高速盘旋，3.6 秒后塌缩释放毁灭级时空冲击波。',
+    mode: 'tap',
+  },
+  {
+    id: 'domain_expand',
+    key: 'U',
+    sect: 'sword',
+    name: '青冥领域',
+    enName: 'Domain Expansion',
+    color: '#818cf8',
+    castHint: '点击以自身为中心展开 36m 星空剑域，自动斩击阵内一切',
+    desc: '结界领域笼罩天地 9 秒，星辰结界内持续随机降下「空间断斩」与「天雷电弧」轰击强敌。',
+    mode: 'tap',
+  },
+  {
+    id: 'wind_tornado',
+    key: 'N',
+    sect: 'elements',
+    name: '扶摇龙卷',
+    enName: 'Skyrim Cyclone',
+    color: '#67e8f9',
+    castHint: '点击向前方呼出 26m 灵风巨型龙卷，卷飞砖瓦与山石',
+    desc: '召唤直冲云霄的多层飓风龙卷沿路径推进 6 秒，将亭台石块统统掀上半空旋飞。',
+    mode: 'tap',
+  },
 ];
 
 export type QualityLevel = 'high' | 'medium' | 'low';
@@ -263,12 +313,17 @@ export interface PlayerHudState {
   cleaveLines: number;
   swordForm: SwordForm;
   cameraMode: CameraMode;
+  isFlying: boolean;
+  altitude: number;
   handsEnabled: boolean;
   handsState: string;
   fps: number;
   quality: QualityLevel;
   bossHp: number;
   bossMaxHp: number;
+  bossId: BossId;
+  bossPosture: number;
+  bossMaxPosture: number;
   bossName: string;
   bossPhase: string;
 }

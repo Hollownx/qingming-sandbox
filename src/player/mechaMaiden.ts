@@ -316,10 +316,12 @@ export class MechaMaiden {
     grounded: boolean,
     isCasting: boolean,
     isShielding: boolean,
-    accentHex: string
+    accentHex: string,
+    isFlying = false,
+    flightBank = 0
   ): void {
     this.root.position.copy(playerFeetPos);
-    this.root.rotation.y = yaw;
+    this.root.rotation.set(0, yaw, flightBank, 'YXZ');
 
     this.accentMat.color.set(accentHex);
     this.accentMat.emissive.set(accentHex);
@@ -328,48 +330,53 @@ export class MechaMaiden {
     if (isCasting) this.castTimer = Math.max(this.castTimer, 0.15);
     else this.castTimer = Math.max(0, this.castTimer - dt);
 
-    const runFactor = THREE.MathUtils.clamp(moveSpeed / 12, 0, 1);
+    const runFactor = THREE.MathUtils.clamp(moveSpeed / (isFlying ? 24 : 12), 0, 1);
     const stride = elapsed * 10.5;
     const legSwing = Math.sin(stride) * 0.62 * runFactor;
 
-    this.legL.rotation.x = grounded ? legSwing : -0.35;
-    this.legR.rotation.x = grounded ? -legSwing : 0.25;
-    this.bodyPivot.position.y =
-      0.94 + (grounded ? Math.abs(Math.sin(stride)) * 0.055 * runFactor + Math.sin(elapsed * 2.5) * 0.018 : 0.08);
-    this.bodyPivot.rotation.x = runFactor * -0.16;
+    if (isFlying) {
+      // Xianxia sword-surfing stance: diagonal balance + bent knees + "负手御剑"
+      this.legL.rotation.x = -0.22;
+      this.legR.rotation.x = 0.24;
+      this.bodyPivot.position.y = 1.08 + Math.sin(elapsed * 2.8) * 0.04;
+      this.bodyPivot.rotation.set(-0.14 - runFactor * 0.18, 0.32, 0);
+    } else {
+      this.legL.rotation.x = grounded ? legSwing : -0.35;
+      this.legR.rotation.x = grounded ? -legSwing : 0.25;
+      this.bodyPivot.position.y =
+        0.94 + (grounded ? Math.abs(Math.sin(stride)) * 0.055 * runFactor + Math.sin(elapsed * 2.5) * 0.018 : 0.08);
+      this.bodyPivot.rotation.set(runFactor * -0.16, 0, 0);
+    }
 
     const castRaise = Math.min(1, this.castTimer * 4);
-    this.armL.rotation.x = -legSwing * 0.6 - castRaise * 0.9;
-    this.armL.rotation.z = -0.12 - castRaise * 0.32;
-    this.armR.rotation.x = legSwing * 0.5 - castRaise * 1.1;
+    this.armL.rotation.x = isFlying && castRaise < 0.05 ? 0.55 : -legSwing * 0.6 - castRaise * 0.9;
+    this.armL.rotation.z = isFlying && castRaise < 0.05 ? -0.32 : -0.12 - castRaise * 0.32;
+    this.armR.rotation.x = isFlying && castRaise < 0.05 ? -0.25 : legSwing * 0.5 - castRaise * 1.1;
     this.armR.rotation.z = 0.10 + castRaise * 0.24;
     this.wristSeal.rotation.y = elapsed * (isCasting ? 7.5 : 1.8);
     this.wristSeal.scale.setScalar(isCasting ? 1.55 : 0.85);
 
-    // Secondary hair & ribbon lag inertia ("身体先定、衣发后停")
+    // Secondary hair & ribbon lag inertia ("身体先定、衣发后停") + horizontal wind streaming in flight
     const dYaw = yaw - this.prevYaw;
     this.prevYaw = yaw;
     this.hairLagVel += (-dYaw * 6.5 - this.hairLagYaw * 24 - this.hairLagVel * 5.2) * dt;
     this.hairLagYaw = THREE.MathUtils.clamp(this.hairLagYaw + this.hairLagVel * dt, -0.55, 0.55);
 
+    const windStream = isFlying ? 0.45 + runFactor * 0.45 : runFactor * 0.35;
     this.hairLagGroup.rotation.y = this.hairLagYaw;
-    this.hairLagGroup.rotation.x = runFactor * 0.35 + Math.sin(elapsed * 3.1) * 0.06;
+    this.hairLagGroup.rotation.x = windStream + Math.sin(elapsed * 3.1) * 0.06;
     for (let i = 0; i < this.hairStrands.length; i++) {
       const s = this.hairStrands[i];
-      s.rotation.x = runFactor * 0.38 + Math.sin(elapsed * 3.8 + i * 0.55) * (0.05 + runFactor * 0.09);
+      s.rotation.x = windStream + Math.sin(elapsed * (isFlying ? 6.0 : 3.8) + i * 0.55) * (0.06 + runFactor * 0.11);
       s.rotation.y = this.hairLagYaw * 0.7;
     }
 
     const wingBeat = Math.sin(elapsed * (3.2 + runFactor * 4)) * 0.12;
-    this.wingL.rotation.y = -0.22 - wingBeat - runFactor * 0.16;
-    this.wingR.rotation.y = 0.22 + wingBeat + runFactor * 0.16;
-    this.haloOuter.rotation.z = elapsed * 1.4;
+    const guardFold = isShielding ? 0.35 : isFlying ? -0.22 : 0;
+    this.wingL.rotation.y = -0.22 - wingBeat - runFactor * 0.16 + guardFold;
+    this.wingR.rotation.y = 0.22 + wingBeat + runFactor * 0.16 - guardFold;
+    this.haloOuter.rotation.z = elapsed * (isShielding ? 3.0 : 1.4);
     this.haloInner.rotation.z = -elapsed * 2.1;
-
-    this.shieldAura.visible = isShielding;
-    if (isShielding) {
-      this.shieldAura.rotation.y = elapsed * 2.2;
-      this.shieldAura.rotation.x = elapsed * 1.1;
-    }
+    this.shieldAura.visible = false;
   }
 }

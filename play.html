@@ -57,6 +57,19 @@
     .boss-title em { font-style: normal; color: #93c5fd; font-size: 11.5px; }
     .boss-track { height: 6px; background: rgba(255, 255, 255, 0.12); border-radius: 999px; overflow: hidden; }
     #boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b); }
+    .boss-posture-track { height: 3px; background: rgba(255, 255, 255, 0.1); border-radius: 999px; overflow: hidden; margin-top: 3px; }
+    #boss-posture-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #fde047, #fffbeb); }
+    #combat-rank-box {
+      position: fixed; right: 16px; top: 96px; z-index: 16; pointer-events: none;
+      width: 210px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+    }
+    #combat-rank-box[hidden] { display: none; }
+    .cr-head { display: flex; align-items: center; gap: 10px; background: rgba(8, 16, 26, 0.72); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; padding: 6px 12px; }
+    .cr-letter { font-family: 'Palatino Linotype', Georgia, serif; font-size: 26px; font-weight: 900; line-height: 1; }
+    .cr-title { font-size: 11.5px; color: #e2e8f0; font-weight: 700; }
+    .cr-bar { width: 96px; height: 4px; background: rgba(255, 255, 255, 0.12); border-radius: 999px; margin-top: 3px; overflow: hidden; }
+    #cr-fill { height: 100%; width: 0%; }
+    .cr-callout { background: rgba(8, 16, 26, 0.78); border-left: 3px solid #fde047; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
     #crosshair {
       position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
       border-radius: 50%; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 8px rgba(52, 245, 165, 0.9);
@@ -88,6 +101,21 @@
     #grimoire-modal, #gesture-modal { position: fixed; inset: 0; background: rgba(6, 12, 20, 0.84); backdrop-filter: blur(8px); display: grid; place-items: center; pointer-events: auto; z-index: 50; }
     #grimoire-modal[hidden], #gesture-modal[hidden] { display: none; }
     .grimoire-sheet { width: min(960px, 92vw); max-height: 85vh; overflow-y: auto; background: #0d1926; border: 1px solid rgba(247, 226, 168, 0.38); border-radius: 14px; padding: 20px 24px; }
+    .parchment-book { width: min(1000px, 94vw); max-height: 86vh; overflow: hidden; background: linear-gradient(135deg, #f5e6c8 0%, #e7d1a5 48%, #dcbf8a 100%); color: #2b1d12; border: 6px solid #4a311e; border-radius: 14px; padding: 18px 24px; display: flex; flex-direction: column; }
+    .parchment-book .g-head h2 { color: #5c1c1c; font-family: 'Palatino Linotype', 'Songti SC', Georgia, serif; }
+    .parchment-book .hud-btn { background: #3b2616; color: #f5e6c8; border-color: #7c4d2b; }
+    .book-spread { display: grid; grid-template-columns: 1.15fr 1fr; gap: 22px; overflow-y: auto; }
+    .book-left { border-right: 2px dashed rgba(92, 58, 30, 0.28); padding-right: 18px; }
+    .book-sect-hdr { font-weight: 800; color: #7f1d1d; font-size: 13px; margin: 10px 0 6px; border-bottom: 1px solid rgba(92, 58, 30, 0.25); }
+    .book-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .book-entry { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 250, 235, 0.55); border: 1px solid rgba(92, 58, 30, 0.2); color: #2b1d12; font-size: 12.5px; }
+    .book-entry.sel { background: rgba(155, 34, 38, 0.12); border-color: #9b2226; font-weight: 700; }
+    .book-right { display: flex; flex-direction: column; align-items: center; text-align: center; justify-content: center; padding: 12px; }
+    .wax-seal { width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, #b91c1c 0%, #7f1d1d 100%); color: #fef3c7; font-size: 32px; margin-bottom: 10px; }
+    .book-detail-title { font-size: 24px; font-weight: 800; color: #3b1912; }
+    .book-detail-en { font-size: 12px; letter-spacing: 0.14em; color: #78350f; margin-bottom: 12px; }
+    .book-detail-hint { font-size: 13px; font-weight: 700; color: #9b2226; background: rgba(155, 34, 38, 0.08); padding: 6px 12px; border-radius: 8px; margin-bottom: 10px; }
+    .book-detail-desc { font-size: 13.5px; line-height: 1.6; color: #3b2616; margin-bottom: 16px; max-width: 340px; }
     .g-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .g-head h2 { margin: 0; font-family: 'Palatino Linotype', 'Songti SC', Georgia, serif; color: #f7e2a8; }
     .g-sub { font-size: 13px; color: #cbd5e1; margin: 0 0 14px; }
@@ -115,6 +143,7 @@
       <button class="pt-btn" id="top-hands">✋ 手势御剑 (G)</button>
       <button class="pt-btn" id="top-guide">📖 6式手势图鉴 (H)</button>
       <button class="pt-btn" id="top-view">📷 第三人称 (V)</button>
+      <button class="pt-btn" id="top-flight">🗡️ 御剑飞行 (E)</button>
       <button class="pt-btn" id="top-full">⛶ 全屏</button>
     </div>
   </header>
