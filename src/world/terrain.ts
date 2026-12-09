@@ -126,17 +126,18 @@ export class CultivationTerrain {
           vec2 mUv = (vWorldPos.xz + uHalf) * uInvSize;
           vec4 st = texture2D(tState, clamp(mUv, 0.001, 0.999));
           float h = vWorldPos.y;
-          vec3 fresh = mix(vec3(0.09, 0.23, 0.16), vec3(0.16, 0.34, 0.21), smoothstep(0.0, 5.0, h));
-          vec3 peakRock = vec3(0.15, 0.20, 0.26);
-          vec3 shore = vec3(0.22, 0.21, 0.18);
+          vec3 fresh = mix(vec3(0.16, 0.44, 0.14), vec3(0.34, 0.64, 0.20), smoothstep(0.0, 5.0, h));
+          vec3 peakRock = vec3(0.36, 0.40, 0.36);
+          vec3 shore = vec3(0.50, 0.40, 0.28);
           vec3 col = mix(shore, fresh, smoothstep(-0.35, 0.35, h));
           col = mix(col, peakRock, smoothstep(5.5, 16.0, h));
-          // 湿润青石古道与灵能导轨着色
-          float pathD = abs(vWorldPos.x - sin(vWorldPos.z * 0.08) * 3.0);
-          float onRoad = (1.0 - smoothstep(1.2, 2.5, pathD)) * step(-28.0, vWorldPos.z) * step(vWorldPos.z, 26.0);
-          float circuit = smoothstep(0.92, 0.99, sin(vWorldPos.z * 2.4)) * (1.0 - smoothstep(0.25, 0.55, pathD));
-          col = mix(col, vec3(0.28, 0.32, 0.38), onRoad);
-          col += vec3(0.08, 0.45, 0.42) * circuit * onRoad * 0.5;
+          // 蜿蜒暖赭泥土古道 + 边缘灵苔过渡
+          float pathCenter = sin(vWorldPos.z * 0.08) * 3.0;
+          float pathW = 1.65 + sin(vWorldPos.z * 0.23) * 0.30;
+          float pathD = abs(vWorldPos.x - pathCenter);
+          float onRoad = (1.0 - smoothstep(pathW * 0.55, pathW * 1.35, pathD)) * step(-30.0, vWorldPos.z) * step(vWorldPos.z, 28.0);
+          vec3 dirtCol = mix(vec3(0.50, 0.38, 0.25), vec3(0.60, 0.47, 0.32), smoothstep(-28.0, 26.0, vWorldPos.z) * 0.5);
+          col = mix(col, dirtCol, onRoad);
           // 焦黑、寒冰、余烬
           col = mix(col, vec3(0.11, 0.09, 0.08), st.r);
           col = mix(col, vec3(0.75, 0.92, 1.00), st.g * 0.88);
@@ -150,39 +151,20 @@ export class CultivationTerrain {
     this.mesh.receiveShadow = true;
     scene.add(this.mesh);
 
-    // 灵溪水镜（PBR 镜面水波，反射蓝天与金属光效）
+    // 灵溪水镜（清澈晴空倒映池塘）
     const wGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
     wGeo.rotateX(-Math.PI / 2);
     const wMat = new THREE.MeshStandardMaterial({
-      color: 0x0b3b49,
-      metalness: 0.80,
-      roughness: 0.16,
+      color: 0x2a768a,
+      metalness: 0.65,
+      roughness: 0.18,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.84,
     });
     this.waterMesh = new THREE.Mesh(wGeo, wMat);
     this.waterMesh.position.y = WATER_LEVEL;
     this.waterMesh.receiveShadow = true;
     scene.add(this.waterMesh);
-
-    this.addRemotePeaks(scene);
-  }
-
-  private addRemotePeaks(scene: THREE.Scene): void {
-    // 远景青绿山水剪影环峰
-    const group = new THREE.Group();
-    const peakMat = new THREE.MeshStandardMaterial({ color: 0x20455e, roughness: 0.75, metalness: 0.12 });
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const dist = 128 + (i % 3) * 18;
-      const h = 28 + (i % 4) * 14;
-      const r = 22 + (i % 3) * 8;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), peakMat);
-      cone.position.set(Math.cos(a) * dist, h * 0.38 - 2, Math.sin(a) * dist);
-      cone.rotation.y = i * 0.7;
-      group.add(cone);
-    }
-    scene.add(group);
   }
 
   private computeBaseHeight(x: number, z: number): number {

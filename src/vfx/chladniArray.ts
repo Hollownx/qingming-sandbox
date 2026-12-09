@@ -35,6 +35,8 @@ export class ChladniArray {
   private curColor = new THREE.Color('#34f5a5');
   private targetColor = new THREE.Color('#34f5a5');
 
+  private curAlpha = 0;
+
   constructor(scene: THREE.Scene) {
     for (let i = 0; i < COUNT; i++) {
       this.localPos[i * 3 + 0] = (Math.random() - 0.5) * 1.6;
@@ -58,6 +60,7 @@ export class ChladniArray {
       uniforms: {
         uColor: { value: this.curColor },
         uTime: { value: 0 },
+        uAlpha: { value: 0 },
       },
       vertexShader: /* glsl */ `
         attribute float aPhase;
@@ -72,6 +75,7 @@ export class ChladniArray {
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uTime;
+        uniform float uAlpha;
         varying float vPhase;
         void main() {
           vec2 c = gl_PointCoord * 2.0 - 1.0;
@@ -80,7 +84,7 @@ export class ChladniArray {
           float core = exp(-r2 * 5.2);
           float pulse = 0.72 + 0.28 * sin(uTime * 3.5 + vPhase * 18.0);
           vec3 col = mix(uColor, vec3(1.12), core * 0.6) * pulse;
-          gl_FragColor = vec4(col, (1.0 - r2) * 0.44);
+          gl_FragColor = vec4(col, (1.0 - r2) * uAlpha);
         }
       `,
     });
@@ -91,6 +95,12 @@ export class ChladniArray {
   }
 
   update(dt: number, elapsed: number, centerPos: THREE.Vector3, form: SwordForm): void {
+    const wantAlpha = form === 'LOTUS' ? 0.0 : 0.56;
+    this.curAlpha = THREE.MathUtils.lerp(this.curAlpha, wantAlpha, Math.min(1, dt * 6));
+    this.mat.uniforms.uAlpha.value = this.curAlpha;
+    this.points.visible = this.curAlpha > 0.015;
+    if (!this.points.visible) return;
+
     const [n, m, l, hex, targetRad] = MODES[form];
     this.curRadius = THREE.MathUtils.lerp(this.curRadius, targetRad, Math.min(1, dt * 4));
     this.targetColor.set(hex);

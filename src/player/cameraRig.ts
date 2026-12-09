@@ -137,3 +137,20 @@ export function updateCameraRig(
   camera.position.copy(finalPos);
   camera.lookAt(pivot.clone().addScaledVector(fwd, 12));
 }
+
+/** Iconic low-angle meadow vista for live-3D title screen (maiden right, path & peak ahead) */
+export function updateTitleCamera(
+  elapsed: number,
+  playerPos: THREE.Vector3,
+  camera: THREE.PerspectiveCamera,
+  terrain: CultivationTerrain
+): void {
+  const swayX = Math.sin(elapsed * 0.25) * 0.45;
+  const swayY = Math.cos(elapsed * 0.32) * 0.12;
+  const cx = playerPos.x - 3.6 + swayX;
+  const cz = playerPos.z + 4.8;
+  const gy = terrain.heightAt(cx, cz);
+  camera.position.set(cx, gy + 1.75 + swayY, cz);
+  const lookY = terrain.heightAt(0, -6) + 2.8;
+  camera.lookAt(-1.2 + swayX * 0.25, lookY, -6.5);
+}

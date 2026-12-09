@@ -1,23 +1,26 @@
 import * as THREE from 'three';
 
-const PETAL_COUNT = 220;
+const MOTE_COUNT = 180;
 
+/**
+ * Golden-Hour Painted Sky Dome + Misty Sacred Peak + Subtle Golden Spirit Motes
+ * (Inspired by Small Magic's painted meadow atmospheric depth, zero bloom blowout)
+ */
 export class CyberSkyAtmosphere {
   readonly group = new THREE.Group();
   private readonly skyMat: THREE.ShaderMaterial;
   private readonly haloGroup = new THREE.Group();
-  private readonly petals: THREE.InstancedMesh;
-  private readonly petalData: Float32Array;
+  private readonly motes: THREE.InstancedMesh;
+  private readonly moteData: Float32Array;
   private readonly dummy = new THREE.Object3D();
 
   constructor(scene: THREE.Scene) {
-    // Sunlit azure sky dome with crisp clouds & sun glare (for Bloom + Cyber Mecha mood)
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
         uTime: { value: 0 },
-        uSunDir: { value: new THREE.Vector3(0.55, 0.42, -0.72).normalize() },
+        uSunDir: { value: new THREE.Vector3(-0.68, 0.28, -0.68).normalize() },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorldDir;
@@ -61,138 +64,118 @@ export class CyberSkyAtmosphere {
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 zenith = vec3(0.03, 0.08, 0.19);
-          vec3 mid = vec3(0.09, 0.20, 0.36);
-          vec3 horizon = vec3(0.24, 0.38, 0.52);
-          vec3 sky = mix(horizon, mid, pow(h, 0.55));
-          sky = mix(sky, zenith, pow(h, 1.35));
 
-          // Controlled twilight clouds (capped below Bloom threshold)
-          if (dir.y > 0.03) {
-            vec2 uv = dir.xz / (dir.y + 0.18) * 1.15 + vec2(uTime * 0.008, uTime * 0.004);
-            float c = fbm(uv * 2.1);
-            float cloud = smoothstep(0.50, 0.78, c) * smoothstep(0.03, 0.22, dir.y);
-            sky = mix(sky, vec3(0.46, 0.56, 0.68), cloud * 0.55);
+          // Ghibli golden-hour azure-to-cream horizon gradient
+          vec3 zenith = vec3(0.18, 0.40, 0.72);
+          vec3 mid = vec3(0.42, 0.62, 0.87);
+          vec3 horizon = vec3(0.73, 0.83, 0.92);
+          vec3 sky = mix(horizon, mid, pow(h, 0.52));
+          sky = mix(sky, zenith, pow(h, 1.32));
+
+          // Low golden-hour sun warmth along western horizon
+          float sunDot = max(dot(dir, uSunDir), 0.0);
+          sky += vec3(0.28, 0.21, 0.10) * pow(sunDot, 4.0) * smoothstep(0.6, 0.0, h);
+          sky += vec3(0.45, 0.38, 0.24) * pow(sunDot, 80.0);
+
+          // Soft sunlit cumulus clouds
+          if (dir.y > 0.04) {
+            vec2 uv = dir.xz / (dir.y + 0.22) * 0.95 + vec2(uTime * 0.004, uTime * 0.002);
+            float c = fbm(uv * 1.9);
+            float cloud = smoothstep(0.52, 0.80, c) * smoothstep(0.04, 0.24, dir.y);
+            vec3 cloudCol = mix(vec3(0.86, 0.89, 0.94), vec3(0.95, 0.91, 0.84), pow(sunDot, 3.0));
+            sky = mix(sky, cloudCol, cloud * 0.62);
           }
 
-          // Subtle sunset horizon rim & crisp non-blooming corona
-          float sunDot = max(dot(dir, uSunDir), 0.0);
-          sky += vec3(0.24, 0.36, 0.52) * pow(sunDot, 10.0) * 0.42;
-          sky += vec3(0.55, 0.46, 0.35) * pow(sunDot, 160.0) * 0.75;
-          sky = min(sky, vec3(0.86));
+          // Painterly distant Sacred Peak + layered atmospheric mountain ridges (north horizon -Z)
+          float az = atan(dir.x, -dir.z);
+          float ridge1 = 0.075 + 0.035 * sin(az * 3.0 + 0.6) + 0.018 * sin(az * 9.0);
+          // Towering sacred peak rising gently at azimuth ~ 0.22 (just right of center)
+          float peakDist = abs(az - 0.20);
+          float sacredPeak = max(0.0, 0.34 - peakDist * 0.72) + 0.014 * fbm(vec2(az * 18.0, h * 12.0));
+          float mHeight = max(ridge1, sacredPeak);
+          if (dir.y < mHeight && dir.y > -0.05) {
+            float elev = clamp((dir.y - 0.02) / max(0.01, mHeight - 0.02), 0.0, 1.0);
+            float sunSide = smoothstep(-0.15, 0.35, sin(az * 14.0) * 0.2 + (dir.x - 0.15) * -1.2);
+            vec3 mtnBase = mix(vec3(0.44, 0.56, 0.70), vec3(0.60, 0.70, 0.81), sunSide * 0.65);
+            // Soft snow/mist crown near summit
+            vec3 mtnCol = mix(mtnBase, vec3(0.76, 0.83, 0.91), smoothstep(0.55, 0.98, elev));
+            // Atmospheric horizon haze blend
+            float haze = smoothstep(0.28, 0.01, dir.y);
+            sky = mix(mtnCol, sky * 0.96 + vec3(0.03), haze * 0.55);
+          }
 
+          // Strictly capped luminance so sky never triggers Bloom
+          sky = min(sky, vec3(0.92));
           gl_FragColor = vec4(sky, 1.0);
         }
       `,
     });
 
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(260, 32, 20), this.skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(265, 36, 22), this.skyMat);
     this.group.add(skyDome);
 
-    // Floating cyber-bagua halo high in the sky
-    this.haloGroup.position.set(0, 56, -42);
-    this.haloGroup.rotation.x = Math.PI * 0.36;
+    // Subtle faint high-altitude cyber-bagua ring (adds Xianxia silhouette without cluttering)
+    this.haloGroup.position.set(0, 62, -54);
+    this.haloGroup.rotation.x = Math.PI * 0.38;
     const outerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(26, 0.22, 10, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0xe2e8f0,
-        metalness: 0.9,
-        roughness: 0.15,
-        emissive: 0x2ee59d,
-        emissiveIntensity: 0.55,
-      })
+      new THREE.TorusGeometry(24, 0.16, 8, 64),
+      new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.26 })
     );
     const innerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(19, 0.14, 8, 48),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+      new THREE.TorusGeometry(17.5, 0.10, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.22 })
     );
     this.haloGroup.add(outerRing, innerRing);
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2;
-      const pylon = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9, 3.6, 0.35),
-        new THREE.MeshStandardMaterial({
-          color: 0xf8fafc,
-          metalness: 0.85,
-          roughness: 0.2,
-          emissive: i % 2 === 0 ? 0xf59e0b : 0x2ee59d,
-          emissiveIntensity: 0.7,
-        })
-      );
-      pylon.position.set(Math.cos(angle) * 22.5, Math.sin(angle) * 22.5, 0);
-      pylon.rotation.z = angle + Math.PI * 0.5;
-      this.haloGroup.add(pylon);
-    }
     this.group.add(this.haloGroup);
 
-    // Distant Gothic / Cyber-Immortal silhouette spires along the horizon
-    const spireMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      metalness: 0.6,
-      roughness: 0.35,
-    });
-    const spireCount = 14;
-    for (let i = 0; i < spireCount; i++) {
-      const a = (i / spireCount) * Math.PI * 2 + 0.17;
-      const r = 104 + (i % 3) * 14;
-      const h = 24 + (i % 4) * 9;
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.6 + (i % 2), h, 4), spireMat);
-      spire.position.set(Math.cos(a) * r, h * 0.45 - 2, Math.sin(a) * r);
-      spire.rotation.y = a;
-      this.group.add(spire);
-    }
-
-    // Drifting white petals / luminous feathers across the battlefield
-    const petalGeo = new THREE.PlaneGeometry(0.24, 0.12);
-    const petalMat = new THREE.MeshBasicMaterial({
-      color: 0xdbeafe,
-      side: THREE.DoubleSide,
+    // Warm golden floating spirit motes / fireflies across the meadow
+    const moteGeo = new THREE.OctahedronGeometry(0.065, 0);
+    const moteMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3b0,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.85,
     });
-    this.petals = new THREE.InstancedMesh(petalGeo, petalMat, PETAL_COUNT);
-    this.petals.frustumCulled = false;
-    this.petalData = new Float32Array(PETAL_COUNT * 4);
-    for (let i = 0; i < PETAL_COUNT; i++) {
-      this.petalData[i * 4 + 0] = (Math.random() - 0.5) * 90;
-      this.petalData[i * 4 + 1] = 1 + Math.random() * 26;
-      this.petalData[i * 4 + 2] = (Math.random() - 0.5) * 90;
-      this.petalData[i * 4 + 3] = Math.random() * Math.PI * 2;
+    this.motes = new THREE.InstancedMesh(moteGeo, moteMat, MOTE_COUNT);
+    this.motes.frustumCulled = false;
+    this.moteData = new Float32Array(MOTE_COUNT * 4);
+    for (let i = 0; i < MOTE_COUNT; i++) {
+      this.moteData[i * 4 + 0] = (Math.random() - 0.5) * 85;
+      this.moteData[i * 4 + 1] = 0.6 + Math.random() * 8.5;
+      this.moteData[i * 4 + 2] = (Math.random() - 0.5) * 85;
+      this.moteData[i * 4 + 3] = Math.random() * Math.PI * 2;
     }
-    this.group.add(this.petals);
+    this.group.add(this.motes);
 
     scene.add(this.group);
   }
 
   update(dt: number, elapsed: number, playerPos: THREE.Vector3): void {
     this.skyMat.uniforms.uTime.value = elapsed;
-    this.haloGroup.rotation.z = elapsed * 0.08;
+    this.haloGroup.rotation.z = elapsed * 0.05;
 
-    for (let i = 0; i < PETAL_COUNT; i++) {
+    for (let i = 0; i < MOTE_COUNT; i++) {
       const idx = i * 4;
-      let px = this.petalData[idx + 0] + Math.sin(elapsed * 0.9 + this.petalData[idx + 3]) * dt * 1.4 + dt * 1.2;
-      let py = this.petalData[idx + 1] - dt * (0.75 + (i % 5) * 0.12);
-      let pz = this.petalData[idx + 2] + Math.cos(elapsed * 0.7 + this.petalData[idx + 3]) * dt * 1.1;
+      const phase = this.moteData[idx + 3];
+      let px = this.moteData[idx + 0] + Math.sin(elapsed * 0.55 + phase) * dt * 0.9;
+      let py = this.moteData[idx + 1] + Math.cos(elapsed * 0.85 + phase * 1.3) * dt * 0.45;
+      let pz = this.moteData[idx + 2] + Math.cos(elapsed * 0.48 + phase) * dt * 0.9;
 
-      if (py < 0.3 || Math.abs(px - playerPos.x) > 55 || Math.abs(pz - playerPos.z) > 55) {
-        px = playerPos.x + (Math.random() - 0.5) * 75;
-        py = 14 + Math.random() * 18;
-        pz = playerPos.z + (Math.random() - 0.5) * 75;
+      if (Math.abs(px - playerPos.x) > 48 || Math.abs(pz - playerPos.z) > 48) {
+        px = playerPos.x + (Math.random() - 0.5) * 76;
+        py = 0.8 + Math.random() * 7.5;
+        pz = playerPos.z + (Math.random() - 0.5) * 76;
       }
-      this.petalData[idx + 0] = px;
-      this.petalData[idx + 1] = py;
-      this.petalData[idx + 2] = pz;
+      this.moteData[idx + 0] = px;
+      this.moteData[idx + 1] = py;
+      this.moteData[idx + 2] = pz;
 
+      const pulse = 0.55 + 0.55 * Math.sin(elapsed * 2.4 + phase * 3.0);
       this.dummy.position.set(px, py, pz);
-      this.dummy.rotation.set(
-        elapsed * 1.8 + this.petalData[idx + 3],
-        elapsed * 1.3 + i,
-        elapsed * 0.9
-      );
-      this.dummy.scale.setScalar(0.8 + (i % 3) * 0.35);
+      this.dummy.rotation.set(elapsed + phase, elapsed * 0.7, 0);
+      this.dummy.scale.setScalar(pulse);
       this.dummy.updateMatrix();
-      this.petals.setMatrixAt(i, this.dummy.matrix);
+      this.motes.setMatrixAt(i, this.dummy.matrix);
     }
-    this.petals.instanceMatrix.needsUpdate = true;
+    this.motes.instanceMatrix.needsUpdate = true;
   }
 }

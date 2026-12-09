@@ -1,14 +1,22 @@
 import * as THREE from 'three';
 import { HALF_WORLD, WATER_LEVEL, WORLD_SIZE } from './terrain';
 
+const FLOWER_PALETTE = [
+  new THREE.Color('#3b6cf6'), // cobalt cornflower
+  new THREE.Color('#3b6cf6'),
+  new THREE.Color('#f8fafc'), // white daisy
+  new THREE.Color('#a78bfa'), // lavender
+  new THREE.Color('#e5484d'), // scarlet poppy
+];
+
 /**
- * 程序化草叶与竹林/松木：
- * - 草叶采用 InstancedBufferGeometry 围绕玩家平铺，顶点着色器直接读取地形高度与 tState 纹理，
- *   实现风吹浪涌、玩家脚步分开、烈火烧焦、寒冰结晶效果。
+ * Sunlit Ghibli Meadow Grass & Clustered Wildflower Patches:
+ * - Dense wind-rippling blades clearing the winding dirt footpath
+ * - 2,600 clustered wildflowers (cobalt blue, daisy white, lavender, scarlet poppy)
  */
 export class GrassField {
   readonly mesh: THREE.Mesh;
-  readonly treeGroup = new THREE.Group();
+  private readonly flowers: THREE.InstancedMesh;
   private uniforms: {
     uTime: { value: number };
     uPlayer: { value: THREE.Vector3 };
@@ -23,13 +31,12 @@ export class GrassField {
     heightAt: (x: number, z: number) => number,
     stateTex: THREE.DataTexture
   ) {
-    // 三段锥形草叶几何
     const pos = [
-      -0.045, 0, 0,
-      0.045, 0, 0,
-      -0.03, 0.35, 0,
-      0.03, 0.35, 0,
-      0, 0.72, 0,
+      -0.048, 0, 0,
+      0.048, 0, 0,
+      -0.032, 0.36, 0,
+      0.032, 0.36, 0,
+      0, 0.76, 0,
     ];
     const idx = [0, 1, 2, 1, 3, 2, 2, 3, 4];
 
@@ -47,9 +54,9 @@ export class GrassField {
       const z = (Math.random() - 0.5) * 125;
       const y = heightAt(x, z);
       if (y < WATER_LEVEL + 0.15) continue;
-      // 避开中间青石道
       const pathD = Math.abs(x - Math.sin(z * 0.08) * 3.0);
-      if (pathD < 1.5 && z > -28 && z < 26) continue;
+      const pathW = 1.65 + Math.sin(z * 0.23) * 0.30;
+      if (pathD < pathW * 1.05 && z > -30 && z < 28) continue;
       offsets[placed * 3] = x;
       offsets[placed * 3 + 1] = y - 0.02;
       offsets[placed * 3 + 2] = z;
@@ -73,7 +80,7 @@ export class GrassField {
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: this.uniforms,
-      vertexShader: `
+      vertexShader: /* glsl */ `
         attribute vec3 aOffset;
         attribute vec3 aSeed;
         uniform float uTime;
@@ -87,7 +94,7 @@ export class GrassField {
 
         void main() {
           float h = position.y;
-          vH = h / 0.72;
+          vH = h / 0.76;
           vTint = aSeed.z;
           vec2 uv = (aOffset.xz + uHalf) * uInvSize;
           vSt = texture2D(uState, clamp(uv, 0.001, 0.999));
@@ -98,7 +105,6 @@ export class GrassField {
           p.xz = vec2(p.x * ca - p.z * sa, p.x * sa + p.z * ca);
           p.y *= aSeed.y * (1.0 - 0.78 * vSt.r);
 
-          // 风摆 + 玩家踩踏排开
           float gust = sin(uTime * 2.1 + aOffset.x * 0.14 + aOffset.z * 0.1) * 0.18 + 0.12;
           p.x += gust * vH * vH * (1.0 - 0.7 * vSt.g);
           p.z += cos(uTime * 1.6 + aOffset.z * 0.17) * 0.09 * vH * vH;
@@ -116,14 +122,14 @@ export class GrassField {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
         }
       `,
-      fragmentShader: `
+      fragmentShader: /* glsl */ `
         varying float vH;
         varying vec4 vSt;
         varying float vTint;
 
         void main() {
-          vec3 root = vec3(0.05, 0.16, 0.11);
-          vec3 tip = mix(vec3(0.14, 0.38, 0.25), vec3(0.26, 0.48, 0.30), vTint);
+          vec3 root = vec3(0.09, 0.30, 0.11);
+          vec3 tip = mix(vec3(0.32, 0.72, 0.20), vec3(0.58, 0.84, 0.26), vTint);
           vec3 col = mix(root, tip, vH);
           col = mix(col, vec3(0.08, 0.07, 0.06), vSt.r);
           col = mix(col, vec3(0.75, 0.92, 1.0), vSt.g * 0.85);
@@ -137,52 +143,43 @@ export class GrassField {
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
 
-    this.buildGrove(scene, heightAt);
-  }
+    // Clustered Meadow Wildflowers (2,600 blossoms grouped naturally in meadow beds)
+    const fMax = 2600;
+    const flowerGeo = new THREE.CircleGeometry(0.14, 5);
+    flowerGeo.rotateX(-Math.PI * 0.42);
+    const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    this.flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, fMax);
+    this.flowers.frustumCulled = false;
 
-  private buildGrove(scene: THREE.Scene, heightAt: (x: number, z: number) => number): void {
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x3b2c20 });
-    const pineMat = new THREE.MeshLambertMaterial({ color: 0x1e4d34 });
-    const bambooMat = new THREE.MeshLambertMaterial({ color: 0x3a8c50 });
+    const dummy = new THREE.Object3D();
+    let fCount = 0;
+    const beds = 72;
+    for (let b = 0; b < beds && fCount < fMax; b++) {
+      const bx = (Math.random() - 0.5) * 76;
+      const bz = -24 + Math.random() * 62;
+      const col = FLOWER_PALETTE[b % FLOWER_PALETTE.length];
+      const perBed = 24 + Math.floor(Math.random() * 24);
+      for (let k = 0; k < perBed && fCount < fMax; k++) {
+        const x = bx + (Math.random() - 0.5) * 6.5;
+        const z = bz + (Math.random() - 0.5) * 6.5;
+        const y = heightAt(x, z);
+        if (y < WATER_LEVEL + 0.22) continue;
+        const pathD = Math.abs(x - Math.sin(z * 0.08) * 3.0);
+        if (pathD < 1.9 && z > -28 && z < 27) continue;
 
-    // 古松与翠竹簇，环绕宗门外围形成国风意境
-    const spots: [number, number, 'pine' | 'bamboo'][] = [
-      [-32, -28, 'pine'], [-36, -6, 'pine'], [-29, 20, 'bamboo'],
-      [30, -24, 'pine'], [35, -4, 'bamboo'], [38, 18, 'bamboo'],
-      [-14, -44, 'pine'], [18, -42, 'pine'], [-42, -38, 'pine'],
-      [42, -32, 'pine'], [-26, 32, 'bamboo'], [24, 34, 'bamboo'],
-    ];
-
-    for (const [x, z, kind] of spots) {
-      const y = heightAt(x, z);
-      if (y < WATER_LEVEL + 0.2) continue;
-      if (kind === 'pine') {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.48, 5.2, 7), trunkMat);
-        trunk.position.set(x, y + 2.5, z);
-        trunk.castShadow = true;
-        this.treeGroup.add(trunk);
-
-        for (let tier = 0; tier < 3; tier++) {
-          const crown = new THREE.Mesh(new THREE.ConeGeometry(2.8 - tier * 0.55, 2.2, 8), pineMat);
-          crown.position.set(x, y + 4.4 + tier * 1.4, z);
-          crown.castShadow = true;
-          this.treeGroup.add(crown);
-        }
-      } else {
-        for (let b = 0; b < 5; b++) {
-          const bx = x + (Math.random() - 0.5) * 3.5;
-          const bz = z + (Math.random() - 0.5) * 3.5;
-          const by = heightAt(bx, bz);
-          const bh = 6 + Math.random() * 3.5;
-          const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, bh, 6), bambooMat);
-          stalk.position.set(bx, by + bh * 0.5, bz);
-          stalk.rotation.z = (Math.random() - 0.5) * 0.08;
-          stalk.castShadow = true;
-          this.treeGroup.add(stalk);
-        }
+        dummy.position.set(x, y + 0.28 + Math.random() * 0.16, z);
+        dummy.rotation.set((Math.random() - 0.5) * 0.35, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.35);
+        dummy.scale.setScalar(0.75 + Math.random() * 0.65);
+        dummy.updateMatrix();
+        this.flowers.setMatrixAt(fCount, dummy.matrix);
+        this.flowers.setColorAt(fCount, col);
+        fCount++;
       }
     }
-    scene.add(this.treeGroup);
+    this.flowers.count = fCount;
+    this.flowers.instanceMatrix.needsUpdate = true;
+    if (this.flowers.instanceColor) this.flowers.instanceColor.needsUpdate = true;
+    scene.add(this.flowers);
   }
 
   setCount(count: number): void {

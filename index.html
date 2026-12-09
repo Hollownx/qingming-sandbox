@@ -3,653 +3,218 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>青冥问剑 · 赛博机甲少女修仙 3D 手势沙盒</title>
-  <meta name="description" content="第三人称赛博机甲少女修仙 3D 开放沙盒：摄像头 6 式手势御剑、300 口青竹蜂云剑、一剑断山、翠绿轨道光束、迎战先驱零式机甲 Boss。" />
-  <meta property="og:title" content="青冥问剑 · 赛博机甲少女修仙 3D 手势沙盒" />
-  <meta property="og:description" content="Third-person Cyber Mecha Maiden Xianxia sandbox with 6 MediaPipe webcam hand gestures, Bloom lighting, and Pioneer-01 Mecha boss." />
-  <meta property="og:url" content="https://moonai.loan/" />
+  <title>青冥问剑 · Small Magic × 赛博机甲少女修仙</title>
+  <meta name="description" content="完全参考 Small Magic 视觉与交互的赛博机甲少女修仙 3D 沙盒：进入即实景渲染花海青峰、第三人称机甲少女与先驱零式机甲、6 式摄像头手势御剑，MIT 开源部署于 moonai.loan。" />
   <style>
-    :root {
-      --bg: #070b12;
-      --surface: #0e1622;
-      --surface2: #141f30;
-      --border: rgba(125, 211, 252, 0.16);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --jade: #34f5a5;
-      --cyan: #38bdf8;
-      --gold: #fde047;
-      --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
-      --sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-    }
     * { box-sizing: border-box; }
     html, body {
-      margin: 0; padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
-      line-height: 1.6;
-      min-height: 100vh;
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #102033; color: #f8fafc;
+      font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
     }
-    a { color: inherit; text-decoration: none; }
-    .topbar {
-      height: 54px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 24px;
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      background: rgba(7, 11, 18, 0.9);
-      backdrop-filter: blur(12px);
+    /* Patch.gg-style slim 36px top bar */
+    #patch-topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 40;
+      background: rgba(6, 9, 13, 0.92);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; font-size: 12.5px; color: #cbd5e1;
+      backdrop-filter: blur(8px);
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--mono);
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      font-size: 14.5px;
+    .pt-left, .pt-right { display: flex; align-items: center; gap: 12px; }
+    .pt-title { font-weight: 700; color: #f8fafc; letter-spacing: 0.02em; }
+    .pt-ver { color: #94a3b8; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+    .pt-domain {
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px;
+      padding: 1px 7px; border-radius: 4px; color: #34f5a5;
+      border: 1px solid rgba(52, 245, 165, 0.35); background: rgba(52, 245, 165, 0.08);
     }
-    .pixel-mark {
-      width: 14px;
-      height: 14px;
-      background: linear-gradient(135deg, var(--cyan), var(--jade));
-      box-shadow: 0 0 14px rgba(52, 245, 165, 0.75);
-      border-radius: 3px;
+    .pt-btn {
+      cursor: pointer; background: transparent; border: 0; color: #cbd5e1;
+      font-size: 12px; padding: 4px 8px; border-radius: 4px;
+      display: inline-flex; align-items: center; gap: 4px; transition: color 0.14s, background 0.14s;
     }
-    .nav {
-      display: flex;
-      gap: 18px;
-      font-size: 13.5px;
-      color: var(--muted);
+    .pt-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
+    .pt-btn.on { color: #34f5a5; }
+
+    #game-view, #game-view canvas {
+      position: fixed; inset: 36px 0 0 0; width: 100%; height: calc(100% - 36px); display: block;
     }
-    .nav a:hover { color: var(--text); }
-    .domain-badge {
-      font-family: var(--mono);
-      font-size: 12px;
-      padding: 4px 10px;
-      border: 1px solid rgba(52, 245, 165, 0.4);
-      color: var(--jade);
-      border-radius: 6px;
-      background: rgba(52, 245, 165, 0.08);
+    #hud-root {
+      position: fixed; inset: 36px 0 0 0; pointer-events: none; z-index: 15;
     }
 
-    .container {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 28px 22px 64px;
+    /* Live 3D Title Overlay (matching Small Magic's iconic serif composition) */
+    #title-overlay {
+      position: absolute; inset: 0; z-index: 25; pointer-events: auto;
+      background: linear-gradient(95deg, rgba(14, 24, 38, 0.42) 0%, rgba(14, 24, 38, 0.14) 48%, transparent 78%);
+      display: flex; flex-direction: column; justify-content: center;
+      padding: clamp(28px, 6vw, 84px);
+      transition: opacity 0.45s ease;
     }
-
-    .stage-grid {
-      display: grid;
-      grid-template-columns: 1.65fr 1fr;
-      gap: 22px;
-      align-items: start;
-      margin-bottom: 28px;
-    }
-    .stage-box {
-      position: relative;
-      aspect-ratio: 16 / 9;
-      background: #0d2137;
-      border: 1px solid rgba(56, 189, 248, 0.28);
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
-    }
-    #preview-canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-    #stage-frame {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      border: 0;
-      display: none;
-      z-index: 4;
-    }
-    .stage-overlay {
-      position: absolute;
-      inset: 0;
-      z-index: 2;
-      background: linear-gradient(90deg, rgba(6, 12, 24, 0.88) 0%, rgba(6, 12, 24, 0.42) 55%, rgba(6, 12, 24, 0.12) 100%);
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding: 30px;
-    }
-    .kicker {
-      display: inline-block;
-      width: fit-content;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--cyan);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      background: rgba(14, 30, 52, 0.72);
-      padding: 2px 9px;
-      border-radius: 999px;
-      margin-bottom: 10px;
-    }
-    .stage-overlay h1 {
-      margin: 0 0 8px;
-      font-size: clamp(24px, 3vw, 36px);
+    #title-overlay[hidden] { display: none; }
+    .hero-heading {
+      margin: 0; font-size: clamp(38px, 5.2vw, 68px); line-height: 1.05;
       font-family: 'Palatino Linotype', 'Songti SC', Georgia, serif;
-      color: #f8fafc;
-      letter-spacing: 0.03em;
-      text-shadow: 0 2px 18px rgba(56, 189, 248, 0.35);
+      font-weight: 700; letter-spacing: 0.06em; color: #f7e2a8;
+      text-shadow: 0 3px 22px rgba(10, 18, 30, 0.72), 0 1px 0 rgba(0, 0, 0, 0.45);
     }
-    .stage-overlay p {
-      margin: 0 0 18px;
-      max-width: 455px;
-      font-size: 14px;
-      color: #dbeafe;
+    .hero-sub {
+      margin: 8px 0 18px; font-size: 13px; letter-spacing: 0.22em;
+      color: rgba(241, 245, 249, 0.88); font-weight: 600;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
     }
-    .play-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
+    .title-emblems {
+      display: flex; gap: 10px; margin-bottom: 22px; flex-wrap: wrap;
     }
-    .btn-play {
-      cursor: pointer;
-      border: 0;
-      padding: 11px 20px;
-      border-radius: 7px;
-      background: linear-gradient(135deg, var(--jade), #10b981);
-      color: #03150e;
-      font-weight: 800;
-      font-size: 14.5px;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      transition: transform 0.12s, filter 0.12s;
+    .emblem-dot {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: grid; place-items: center;
+      background: rgba(12, 22, 34, 0.56);
+      border: 1.5px solid var(--c);
+      box-shadow: 0 0 12px -3px var(--c);
+      color: var(--c); font-size: 14px;
     }
-    .btn-play:hover { transform: translateY(-1px); filter: brightness(1.08); }
-    .btn-ghost {
-      cursor: pointer;
-      padding: 10px 15px;
-      border-radius: 7px;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      background: rgba(12, 20, 34, 0.85);
-      color: var(--text);
-      font-size: 13.5px;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+    .title-actions {
+      display: flex; flex-wrap: wrap; gap: 10px; max-width: 520px;
     }
-    .btn-ghost:hover { border-color: var(--jade); color: var(--jade); }
+    .t-btn {
+      cursor: pointer; border: 1px solid rgba(247, 226, 168, 0.42);
+      background: rgba(12, 22, 34, 0.68); color: #f8fafc;
+      padding: 10px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+      backdrop-filter: blur(8px); transition: transform 0.14s, background 0.14s, border-color 0.14s;
+    }
+    .t-btn:hover { transform: translateY(-1px); border-color: #f7e2a8; background: rgba(18, 34, 52, 0.88); }
+    .t-btn.primary {
+      background: linear-gradient(135deg, #34f5a5, #10b981);
+      color: #031910; border-color: transparent; font-weight: 800;
+    }
+    .t-hint {
+      margin-top: 16px; font-size: 11.5px; letter-spacing: 0.12em;
+      color: rgba(241, 245, 249, 0.78); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+    }
 
-    .meta-panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
+    /* Minimalist In-Game HUD */
+    #top-hud {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; padding: 12px 16px;
     }
-    .author-line {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 13px;
-      color: var(--muted);
-      margin-bottom: 10px;
+    #top-hud[hidden], #crosshair[hidden], #art-bar[hidden], #art-caption[hidden], #controls-tip[hidden] { display: none; }
+    #player-stats, #top-actions { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+    .stat-pill, .hud-btn {
+      font-size: 12px; padding: 5px 10px; border-radius: 999px;
+      background: rgba(8, 16, 26, 0.62); border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f1f5f9; backdrop-filter: blur(6px);
     }
-    .author-line strong { color: var(--text); font-family: var(--mono); }
-    .tag-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin: 12px 0 14px;
-    }
-    .tag {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      padding: 3px 8px;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      color: #bae6fd;
-      background: var(--surface2);
-    }
-    .quick-launch {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 10px;
-    }
-    .q-chip {
-      padding: 9px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--surface2);
-      font-size: 12.5px;
-      text-align: center;
-      transition: border-color 0.15s;
-    }
-    .q-chip:hover { border-color: var(--jade); color: var(--jade); }
+    .hud-btn { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+    .hud-btn:hover { border-color: #f7e2a8; background: rgba(16, 30, 46, 0.85); }
+    .hud-btn.active-jade { border-color: #34f5a5; color: #a7f3d0; background: rgba(16, 185, 129, 0.25); }
 
-    .tabs {
-      display: flex;
-      gap: 4px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 22px;
+    #boss-hud {
+      width: min(390px, 40vw); background: rgba(8, 15, 24, 0.72);
+      border: 1px solid rgba(247, 226, 168, 0.42); border-radius: 999px;
+      padding: 6px 14px; text-align: center; backdrop-filter: blur(6px);
     }
-    .tab-btn {
-      cursor: pointer;
-      background: none;
-      border: 0;
-      border-bottom: 2px solid transparent;
-      color: var(--muted);
-      font-size: 14px;
-      padding: 10px 16px;
-      font-family: var(--sans);
-    }
-    .tab-btn.active {
-      color: var(--text);
-      border-bottom-color: var(--jade);
-      font-weight: 700;
-    }
-    .tab-pane { display: none; }
-    .tab-pane.active { display: block; }
+    .boss-title { font-size: 12.5px; color: #f7e2a8; margin-bottom: 4px; font-family: 'Palatino Linotype', 'Songti SC', Georgia, serif; }
+    .boss-title em { font-style: normal; color: #93c5fd; font-size: 11.5px; }
+    .boss-track { height: 6px; background: rgba(255, 255, 255, 0.12); border-radius: 999px; overflow: hidden; }
+    #boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b); transition: width 0.15s; }
 
-    /* Illustrated 6-gesture guide cards */
-    .gesture-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 14px;
-      margin: 14px 0 28px;
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
+      border-radius: 50%; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 8px rgba(52, 245, 165, 0.9);
     }
+    #hands-banner {
+      position: fixed; left: 16px; top: 88px; font-size: 12px;
+      color: #a7f3d0; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    }
+    #art-caption {
+      position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%);
+      font-size: 12.5px; background: rgba(8, 16, 26, 0.68); padding: 3px 12px;
+      border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); white-space: nowrap;
+    }
+
+    /* Circular Spell Medallion Row (Small Magic Style) */
+    #art-bar {
+      position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+      display: flex; gap: 8px; pointer-events: auto; max-width: 96vw; overflow-x: auto; padding: 4px 8px;
+    }
+    .art-slot {
+      position: relative; cursor: pointer; width: 46px; height: 46px; border-radius: 50%; flex: none;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      background: rgba(9, 18, 29, 0.72); color: #e2e8f0;
+      display: grid; place-items: center; backdrop-filter: blur(6px);
+      transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+    }
+    .art-slot:hover { transform: translateY(-2px); border-color: var(--c); }
+    .art-slot.on {
+      transform: translateY(-4px) scale(1.1);
+      border-color: var(--c);
+      box-shadow: 0 0 16px -1px var(--c);
+      color: #ffffff;
+    }
+    .art-icon { font-size: 15px; line-height: 1; z-index: 1; }
+    .art-key {
+      position: absolute; bottom: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%;
+      background: #0b1420; border: 1px solid rgba(255, 255, 255, 0.25);
+      display: grid; place-items: center; font-style: normal; font-size: 9.5px; color: var(--c);
+    }
+    .art-ring {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: radial-gradient(circle, var(--c), transparent 72%);
+      opacity: calc(var(--charge, 0) * 0.55); pointer-events: none;
+    }
+    #controls-tip {
+      position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%);
+      font-size: 11px; color: rgba(241, 245, 249, 0.75); white-space: nowrap; text-shadow: 0 1px 4px #000;
+    }
+
+    /* Modals */
+    #grimoire-modal, #gesture-modal {
+      position: fixed; inset: 0; background: rgba(6, 12, 20, 0.84);
+      backdrop-filter: blur(8px); display: grid; place-items: center; pointer-events: auto; z-index: 50;
+    }
+    #grimoire-modal[hidden], #gesture-modal[hidden] { display: none; }
+    .grimoire-sheet {
+      width: min(960px, 92vw); max-height: 85vh; overflow-y: auto;
+      background: #0d1926; border: 1px solid rgba(247, 226, 168, 0.38); border-radius: 14px; padding: 20px 24px;
+    }
+    .g-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .g-head h2 { margin: 0; font-family: 'Palatino Linotype', 'Songti SC', Georgia, serif; color: #f7e2a8; }
+    .g-sub { font-size: 13px; color: #cbd5e1; margin: 0 0 14px; }
+    #gesture-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
     .gesture-card {
-      display: flex;
-      gap: 14px;
-      align-items: center;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      transition: border-color 0.15s, transform 0.15s;
+      display: flex; gap: 12px; align-items: center; background: rgba(16, 30, 46, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 10px;
     }
-    .gesture-card:hover { border-color: var(--jade); transform: translateY(-2px); }
-    .gesture-card img {
-      width: 108px;
-      height: 108px;
-      border-radius: 10px;
-      flex: none;
-      border: 1px solid rgba(56, 189, 248, 0.2);
-    }
-    .gesture-card h3 {
-      margin: 0 0 4px;
-      font-size: 15px;
-      color: var(--cyan);
-    }
-    .g-pose { font-size: 12.5px; color: var(--gold); margin-bottom: 4px; }
-    .g-fx { font-size: 12.5px; color: #cbd5e1; margin: 0; }
-
-    .sect-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 14px;
-      margin: 14px 0 26px;
-    }
-    .sect-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
-    }
-    .sect-box h3 { margin: 0 0 6px; font-size: 16px; color: var(--gold); }
-    .sect-box p { margin: 0; font-size: 13.5px; color: var(--muted); }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13.5px;
-      margin: 14px 0 24px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-    }
-    th, td {
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-    }
-    th { color: var(--gold); background: var(--surface2); font-weight: 600; }
-    code {
-      font-family: var(--mono);
-      font-size: 12px;
-      background: rgba(56, 189, 248, 0.12);
-      padding: 1px 6px;
-      border-radius: 4px;
-      color: var(--jade);
-    }
-    @media (max-width: 900px) {
-      .stage-grid { grid-template-columns: 1fr; }
-    }
+    .gesture-card img { width: 92px; height: 92px; border-radius: 10px; flex: none; }
+    .gc-body strong { display: block; color: #67e8f9; font-size: 13.5px; margin-bottom: 4px; }
+    .gc-act { font-size: 12px; color: #f7e2a8; line-height: 1.4; }
+    .gc-eff { font-size: 12px; color: #cbd5e1; margin-top: 3px; line-height: 1.4; }
+    #grimoire-sects { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .sect-card { border-radius: 8px; padding: 10px 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); }
+    #grimoire-arts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+    .g-art-item { cursor: pointer; background: rgba(255, 255, 255, 0.04); padding: 9px 11px; border-radius: 6px; }
+    .g-art-item:hover { background: rgba(255, 255, 255, 0.09); }
+    .g-art-top { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 3px; }
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="pixel-mark"></span>
-      <span>QINGMING · 赛博机甲少女修仙</span>
+  <header id="patch-topbar">
+    <div class="pt-left">
+      <span class="pt-title">⚔️ 青冥问剑</span>
+      <span class="pt-ver">v0.3.0</span>
+      <span class="pt-domain">moonai.loan</span>
     </div>
-    <nav class="nav">
-      <a href="#gestures">手势图鉴</a>
-      <a href="#sects">四大流派</a>
-      <a href="#controls">键鼠辅助</a>
-      <a href="./play.html?hands=1&boss=1">全屏试玩</a>
-      <a href="https://github.com/Hollownx/qingming-sandbox" target="_blank" rel="noopener">GitHub</a>
-    </nav>
-    <span class="domain-badge">moonai.loan · MIT</span>
+    <div class="pt-right">
+      <button class="pt-btn" id="top-hands">✋ 手势御剑 (G)</button>
+      <button class="pt-btn" id="top-guide">📖 6式手势图鉴 (H)</button>
+      <button class="pt-btn" id="top-view">📷 第三人称 (V)</button>
+      <button class="pt-btn" id="top-full">⛶ 全屏</button>
+    </div>
   </header>
-
-  <main class="container">
-    <section class="stage-grid">
-      <div class="stage-box" id="stage-box">
-        <canvas id="preview-canvas"></canvas>
-        <iframe id="stage-frame" title="青冥问剑 赛博机甲少女修仙 3D 沙盒"></iframe>
-        <div class="stage-overlay" id="stage-overlay">
-          <span class="kicker">THIRD-PERSON · WEBCAM GESTURES · ACES BLOOM</span>
-          <h1>青冥问剑 · 赛博机甲少女修仙</h1>
-          <p>
-            第三人称操控身披白银甲裙、机械腕甲与浮游光翼的银发少女，以 6 式摄像头手势直御三百飞剑与翠绿轨道光束，迎战巨神机甲「先驱零式」。
-          </p>
-          <div class="play-row">
-            <a class="btn-play" href="./play.html?hands=1&boss=1">✋ 开启手势直接御剑</a>
-            <button class="btn-ghost" id="btn-embed-play">▶ 本页试玩 (第三人称)</button>
-            <a class="btn-ghost" href="./play.html?boss=1">🤖 全屏机甲 Boss 战</a>
-          </div>
-        </div>
-      </div>
-
-      <aside class="meta-panel">
-        <div class="author-line">
-          <span>作者 <strong>@Hollownx</strong></span>
-          <span>v0.2.1 · MIT 开源</span>
-        </div>
-        <div style="font-size:13.5px; color:#cbd5e1;">
-          暮色青冥 HDR 渲染 + 程序化曲面雕刻机甲少女与先驱零式机甲：融合 3D Chladni 驻波粒子场、丝带剑尾流与四层白炽核碰撞爆破，零外部贴图。
-        </div>
-        <div class="tag-row">
-          <span class="tag">3rd-Person</span>
-          <span class="tag">Cyber Mecha Maiden</span>
-          <span class="tag">6 Hand Gestures</span>
-          <span class="tag">UnrealBloom</span>
-          <span class="tag">Pioneer-01 Boss</span>
-        </div>
-        <div style="font-size:12.5px; color:var(--muted);">一键切入指定视角或修仙流派：</div>
-        <div class="quick-launch">
-          <a class="q-chip" href="./play.html?hands=1&boss=1">✋ 手势御剑战机甲</a>
-          <a class="q-chip" href="./play.html?sect=sword">⚔️ 青冥剑修</a>
-          <a class="q-chip" href="./play.html?sect=thunder">⚡ 神霄雷修</a>
-          <a class="q-chip" href="./play.html?sect=karma&boss=1">⏳ 太初光阴逆转</a>
-        </div>
-      </aside>
-    </section>
-
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="about">手势图鉴 &amp; 四大流派</button>
-      <button class="tab-btn" data-tab="updates">Updates · 版本升级</button>
-      <button class="tab-btn" data-tab="credits">Source &amp; Credits · 开源致谢</button>
-    </div>
-
-    <section class="tab-pane active" id="tab-about">
-      <h2 id="gestures" style="margin-top:0;">✋ 摄像头手势御剑指南（6 式动作示例图）</h2>
-      <p style="font-size:14px; color:var(--muted); margin-top:-6px;">
-        进入游戏后点击右上角 <code>✋ G 开启手势</code>，将单手置于镜头中央保持 0.25 秒即可结印施法；画面右下角会实时显示镜像骨骼连线与结印进度条。
-      </p>
-      <div class="gesture-grid">
-        <div class="gesture-card">
-          <img src="./gestures/sword-dragon.svg" alt="剑指游龙手势示例" />
-          <div>
-            <h3>1. ✌️ 剑指 · 游龙御剑</h3>
-            <div class="g-pose"><b>手势动作：</b>食指与中指伸直并拢，无名指、小指收拢</div>
-            <p class="g-fx">300 口飞剑聚成游龙随指尖方位破空穿刺，撞碎塔楼砖瓦。</p>
-          </div>
-        </div>
-        <div class="gesture-card">
-          <img src="./gestures/shield-fist.svg" alt="握拳剑盾手势示例" />
-          <div>
-            <h3>2. ✊ 握拳 · 玄甲剑盾</h3>
-            <div class="g-pose"><b>手势动作：</b>五指紧握成拳，大拇指扣于指节前方</div>
-            <p class="g-fx">飞剑瞬间回防结成 360° 光盾，减免 75%+ 先驱机甲炮火与轨道光束伤害。</p>
-          </div>
-        </div>
-        <div class="gesture-card">
-          <img src="./gestures/lotus-palm.svg" alt="张掌青莲手势示例" />
-          <div>
-            <h3>3. 🖐️ 张掌 · 青莲剑阵</h3>
-            <div class="g-pose"><b>手势动作：</b>五指自然舒展张开，掌心面向镜头</div>
-            <p class="g-fx">百剑在少女周身舒展为环形青莲待命，同时解除单点锁定。</p>
-          </div>
-        </div>
-        <div class="gesture-card">
-          <img src="./gestures/dageng-rock.svg" alt="食小指道印大庚剑阵示例" />
-          <div>
-            <h3>4. 🤘 道印 · 大庚金雷阵</h3>
-            <div class="g-pose"><b>手势动作：</b>仅食指与小指竖直伸出，中指无名指内扣</div>
-            <p class="g-fx">主剑暴涨 5.5 倍悬空镇压，落下十层金色辟邪神雷狂劈阵内建筑。</p>
-          </div>
-        </div>
-        <div class="gesture-card">
-          <img src="./gestures/cleave-pinch.svg" alt="拇食捏合虚空断山示例" />
-          <div>
-            <h3>5. 🤏 捏合 · 虚空一剑断山</h3>
-            <div class="g-pose"><b>手势动作：</b>大拇指与食指指尖轻触捏合</div>
-            <p class="g-fx">斩出空间光刃平面切开高塔，并可直接劈碎 Boss 投出的猩红星核。</p>
-          </div>
-        </div>
-        <div class="gesture-card">
-          <img src="./gestures/beam-thumb.svg" alt="竖拇指翠绿轨道光束示例" />
-          <div>
-            <h3>6. 👍 竖拇指 · 翠绿轨道光束</h3>
-            <div class="g-pose"><b>手势动作：</b>四指紧握蜷曲，仅大拇指向上高高竖起</div>
-            <p class="g-fx">从机甲少女右臂机械重腕炮发射高能翠绿激光，轰塌建筑并连续灼烧机甲。</p>
-          </div>
-        </div>
-      </div>
-
-      <h2 id="sects">四大修仙流派（13 门实景神通）</h2>
-      <div class="sect-grid">
-        <div class="sect-box">
-          <h3>一、青冥剑修（机甲灵剑 &amp; 轨道光束）</h3>
-          <p>游龙穿刺、青莲盾反、大庚金雷阵、一剑断山、以及新增「翠绿轨道光束 (F / 👍)」全角度轰击。</p>
-        </div>
-        <div class="sect-box">
-          <h3>二、神霄雷修（九霄雷法）</h3>
-          <p>蓄力投掷「九霄雷枪」引爆通天雷柱与凹陷弹坑；「霹雳连雷」瞬发连锁电弧击碎建筑。</p>
-        </div>
-        <div class="sect-box">
-          <h3>三、青城符阵（五行生克）</h3>
-          <p>「离火焚林」随风漫烧 160×160 草地；「玄冥冰魄」灭火冻湖；「聚灵镇岳」吸起碎石砸坑。</p>
-        </div>
-        <div class="sect-box">
-          <h3>四、太初因果（体修与时空）</h3>
-          <p>「千钧天眼」虚空碾压；「星坠破空」高空坠击；「光阴逆转」按 30Hz 增量日志令废墟倒流复原。</p>
-        </div>
-      </div>
-
-      <h2 id="controls">键鼠辅助控制</h2>
-      <table>
-        <thead>
-          <tr><th>快捷键</th><th>功能说明</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>G</code> / <code>H</code></td><td><code>G</code> 开启/关闭摄像头手势识别与右下角骨骼小窗 · <code>H</code> 打开游戏内手势图鉴弹窗</td></tr>
-          <tr><td><code>V</code></td><td>切换视角：<strong>第三人称（默认）</strong> → 越肩战斗视角 → 第一人称</td></tr>
-          <tr><td><code>WASD</code> / <code>Space</code> / <code>Shift</code></td><td>移动、踏剑二段跳、喷射光翼冲刺（第三人称镜头随速度动态拉远）</td></tr>
-          <tr><td><code>1 - 0</code> / <code>F</code> / <code>Q</code> / <code>T</code></td><td>切换 13 门神通；<code>F</code> 翠绿轨道光束 · <code>Q</code>/右键护盾 · <code>T</code> 时停与光阴倒流</td></tr>
-          <tr><td><code>B</code> / <code>R</code> / <code>Tab</code></td><td><code>B</code> 召唤巨神机甲「先驱零式」 · <code>R</code> 重建宗门 · <code>Tab</code>《仙途法典》</td></tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section class="tab-pane" id="tab-updates">
-      <h3>v0.2.1 — 暮色 HDR 光照、雕刻级建模与 3D 克拉尼剑场 VFX</h3>
-      <ul>
-        <li><strong>暗调暮色曝光重构</strong>：压低 <code>RoomEnvironment</code> 反射强度与场景曝光，将 Bloom 阈值提至 <code>1.05</code>（仅能量白核触发辉光，彻底消除白昼过曝与荧光感）。</li>
-        <li><strong>程序化曲面雕刻与 PBR 纹理</strong>：主角重塑为 Lathe 曲线躯干/四肢、自然反光虹膜面部、S 型样条银发长辫 + 次级惯性飘带、褶皱裙摆与金属机甲护手；先驱零式重构为多片倒角装甲、步进式双肩轨道炮、反曲机械足与五叶光翼。</li>
-        <li><strong>Vibe-Motion &amp; 仙侠动作特效</strong>：接入 1,400 粒子 <code>3D-Chladni</code> 驻波节点阵（随 6 式手势实时变幻立体阵型）、12 条剑尾渐消流光丝带与四层白炽核冲击爆破。</li>
-      </ul>
-      <h3>v0.2.0 — 赛博机甲少女修仙 · 第三人称 &amp; 6 式手势御剑</h3>
-      <ul>
-        <li><strong>第三人称机甲少女主角</strong>：自研程序化骨架模型（晶簇棘冠、飘逸银发、白银战裙、暗钛右臂重型机械腕甲与浮游光翼喷口）。</li>
-        <li><strong>高清晴空赛博宗门环境</strong>：HDR ACES 色调映射 + RoomEnvironment 金属反射 + UnrealBloomPass 辉光 + 天空八卦光环 + 飘落白羽粒子。</li>
-        <li><strong>先驱零式机甲 Boss</strong>：白金重装机甲配备红眼复眼、浮游炮与「斜向翠绿轨道光束扫射」。</li>
-        <li><strong>手势优先升级</strong>：支持 6 式 MediaPipe 手势识别（含 🤏 捏合断山与 👍 翠绿光束）、镜像骨骼 PiP 小窗及游戏内外动作图鉴。</li>
-      </ul>
-      <h3>v0.1.0 — 开放沙盒首版</h3>
-      <ul>
-        <li>搭建四大流派 12 门神通、60Hz 刚体焊接建筑与 30Hz 光阴倒流引擎。</li>
-      </ul>
-    </section>
-
-    <section class="tab-pane" id="credits">
-      <h3>开源协议与技术致谢</h3>
-      <p>全部源码以 <strong>MIT License</strong> 开源发布于 <code>Hollownx/qingming-sandbox</code>，部署域名 <code>moonai.loan</code>。</p>
-      <ul>
-        <li><strong>剑阵数学与手势启发</strong>：致谢 MIT 开源仓库 <a href="https://github.com/NicoleZ-code/TheSwordArray" target="_blank" rel="noopener" style="color:var(--jade)">NicoleZ-code/TheSwordArray</a> 与 <a href="https://github.com/Brando-2077/sword-array-3d" target="_blank" rel="noopener" style="color:var(--jade)">Brando-2077/sword-array-3d</a>。</li>
-        <li><strong>呈现形态启发</strong>：受 Patch.gg 平台 <em>Small Magic</em> 的程序化沙盒门户形式启发（本项目 100% 为独立重写 MIT 代码）。</li>
-        <li><strong>图形与视觉栈</strong>：Three.js (`EffectComposer` / `UnrealBloomPass` / `RoomEnvironment`)、MediaPipe Tasks Vision、Web Audio API。</li>
-      </ul>
-    </section>
-  </main>
-
-  <script>
-    const c = document.getElementById('preview-canvas');
-    const ctx = c.getContext('2d');
-    const resize = () => {
-      c.width = c.clientWidth || 800;
-      c.height = c.clientHeight || 450;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    const swords = Array.from({ length: 64 }, (_, i) => ({ a: i * 2.39996, r: 46 + Math.sqrt(i) * 22 }));
-    const feathers = Array.from({ length: 42 }, () => ({
-      x: Math.random(), y: Math.random(), vx: 0.04 + Math.random() * 0.05, vy: 0.06 + Math.random() * 0.08, s: 2 + Math.random() * 3,
-    }));
-
-    let t = 0;
-    function drawPreview() {
-      t += 0.016;
-      const w = c.width, h = c.height;
-
-      // Controlled twilight cyber sky gradient (no overexposure)
-      const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0, '#071122');
-      sky.addColorStop(0.55, '#132847');
-      sky.addColorStop(1, '#2c4866');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
-
-      // Subtle rim glow
-      const sunX = w * 0.84, sunY = h * 0.22;
-      const flare = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 150);
-      flare.addColorStop(0, 'rgba(255,232,200,0.45)');
-      flare.addColorStop(0.4, 'rgba(56,189,248,0.16)');
-      flare.addColorStop(1, 'rgba(56,189,248,0)');
-      ctx.fillStyle = flare;
-      ctx.fillRect(0, 0, w, h);
-
-      // Distant gothic spires & meadow horizon
-      ctx.fillStyle = '#1e3a5f';
-      ctx.beginPath();
-      ctx.moveTo(0, h);
-      for (let x = 0; x <= w; x += 48) {
-        const spire = x % 144 === 0 ? 45 : 0;
-        ctx.lineTo(x, h * 0.72 - Math.sin(x * 0.012) * 18 - spire);
-      }
-      ctx.lineTo(w, h);
-      ctx.fill();
-
-      // Giant Pioneer-01 Mecha silhouette & diagonal Emerald Orbital Beam
-      const bx = w * 0.72, by = h * 0.56;
-      ctx.save();
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
-      ctx.beginPath();
-      ctx.moveTo(bx - 36, by + 95);
-      ctx.lineTo(bx - 52, by - 45);
-      ctx.lineTo(bx - 16, by - 78);
-      ctx.lineTo(bx + 16, by - 78);
-      ctx.lineTo(bx + 52, by - 45);
-      ctx.lineTo(bx + 36, by + 95);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#ff2a4b';
-      ctx.fillRect(bx - 11, by - 66, 22, 5);
-      ctx.restore();
-
-      // Diagonal emerald orbital beam
-      ctx.save();
-      ctx.strokeStyle = 'rgba(52, 245, 165, 0.35)';
-      ctx.lineWidth = 22 + Math.sin(t * 9) * 3;
-      ctx.beginPath();
-      ctx.moveTo(bx - 4, by - 22);
-      ctx.lineTo(w * 0.36, h * 0.96);
-      ctx.stroke();
-      ctx.strokeStyle = '#ecfdf5';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(bx - 4, by - 22);
-      ctx.lineTo(w * 0.36, h * 0.96);
-      ctx.stroke();
-      ctx.restore();
-
-      // Orbiting flying swords
-      const cx = w * 0.66, cy = h * 0.54;
-      for (const s of swords) {
-        const ang = s.a + t * 0.9;
-        const x = cx + Math.cos(ang) * s.r;
-        const y = cy + Math.sin(ang) * s.r * 0.45;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(ang + Math.PI / 2);
-        ctx.fillStyle = 'rgba(110, 231, 183, 0.9)';
-        ctx.beginPath();
-        ctx.moveTo(10, 0); ctx.lineTo(-5, -2.2); ctx.lineTo(-5, 2.2); ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Drifting white petals / feathers
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
-      for (const f of feathers) {
-        f.x = (f.x + f.vx * 0.012) % 1;
-        f.y = (f.y + f.vy * 0.012) % 1;
-        ctx.beginPath();
-        ctx.ellipse(f.x * w, f.y * h, f.s * 1.4, f.s * 0.6, t + f.x * 6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      requestAnimationFrame(drawPreview);
-    }
-    drawPreview();
-
-    document.getElementById('btn-embed-play').addEventListener('click', () => {
-      const frame = document.getElementById('stage-frame');
-      frame.src = './play.html?boss=1';
-      frame.style.display = 'block';
-      document.getElementById('stage-overlay').style.display = 'none';
-      frame.focus();
-    });
-
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-        document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-      });
-    });
-  </script>
+  <div id="game-view"></div>
+  <div id="hud-root"></div>
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

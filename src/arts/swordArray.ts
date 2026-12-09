@@ -5,8 +5,6 @@ import { RigidWorld } from '../physics/rigid';
 import { CultivationTerrain } from '../world/terrain';
 import { VfxSystem } from '../vfx/particles';
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-
 function buildHanSwordGeometry(): THREE.BufferGeometry {
   const blade = new THREE.ConeGeometry(0.11, 2.35, 4);
   blade.scale(0.38, 1, 1);
@@ -57,10 +55,10 @@ export class SwordArrayController {
   constructor(scene: THREE.Scene, maxSwords = 300) {
     this.maxSwords = maxSwords;
     this.activeCount = maxSwords;
-    this.scales = new Float32Array(maxSwords).fill(1);
-
+    this.scales = new Float32Array(maxSwords);
     for (let i = 0; i < maxSwords; i++) {
-      this.pos.push(new THREE.Vector3((Math.random() - 0.5) * 14, 4 + Math.random() * 6, (Math.random() - 0.5) * 14));
+      this.scales[i] = i < 12 ? 0.34 : 0;
+      this.pos.push(new THREE.Vector3(0, 2.2, 22.5));
       this.vel.push(new THREE.Vector3());
     }
     for (let i = 0; i < 240; i++) {
@@ -227,15 +225,19 @@ export class SwordArrayController {
           targetCenter.z + r * Math.sin(phi) * Math.sin(th)
         );
       } else if (form === 'LOTUS') {
-        wantScale = 0.38;
-        const t = i / Math.max(1, n - 1);
-        const r = (2.0 + 2.8 * Math.sqrt(t)) * (1 + Math.sin(elapsed * 2.0) * 0.04);
-        const th = i * GOLDEN_ANGLE + elapsed * 1.4;
-        this.tmpTarget.set(
-          targetCenter.x + Math.cos(th) * r,
-          targetCenter.y + Math.sin(elapsed * 2 + i * 0.1) * 0.3,
-          targetCenter.z + Math.sin(th) * r
-        );
+        if (i < 12) {
+          wantScale = 0.34;
+          const span = (i / 11 - 0.5) * 2.1;
+          const r = 0.92 + (i % 2) * 0.24;
+          this.tmpTarget.set(
+            playerPos.x + Math.sin(span) * r,
+            playerPos.y + 1.48 + Math.cos(span) * r * 0.55 + Math.sin(elapsed * 2.2 + i) * 0.06,
+            playerPos.z + 0.55
+          );
+        } else {
+          wantScale = 0;
+          this.tmpTarget.set(playerPos.x, playerPos.y + 1.5, playerPos.z + 0.5);
+        }
       } else if (form === 'DAGENG') {
         if (i === 0) {
           wantScale = 5.5;
