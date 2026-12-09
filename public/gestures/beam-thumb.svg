@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#0b4736"/>
+      <stop offset="68%" stop-color="#071b22"/>
+      <stop offset="100%" stop-color="#040b12"/>
+    </radialGradient>
+    <linearGradient id="beam" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="50%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#ecfdf5"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="240" height="240" rx="22" fill="url(#bg)"/>
+  <!-- Diagonal Emerald Orbital Beam motif matching the video -->
+  <line x1="116" y1="62" x2="212" y2="18" stroke="#34f5a5" stroke-width="11" stroke-opacity="0.32" stroke-linecap="round" filter="url(#glow)"/>
+  <line x1="116" y1="62" x2="212" y2="18" stroke="#ecfdf5" stroke-width="3.2" stroke-linecap="round" filter="url(#glow)"/>
+  <!-- Thumbs-up hand -->
+  <path d="M84 192 L84 128 C84 114 98 106 104 94 L110 52 C111 42 124 42 125 53 L123 102 L152 102 C161 102 167 109 166 117 C165 123 160 126 155 126 C163 128 167 135 165 142 C163 147 159 150 154 150 C161 152 164 158 161 165 C159 169 154 171 149 171 C154 174 155 182 149 186 C143 190 120 192 84 192 Z" fill="#0d2a28" stroke="url(#beam)" stroke-width="2.8" stroke-linejoin="round" filter="url(#glow)"/>
+  <!-- Curled 4 finger lines -->
+  <g stroke="#34f5a5" stroke-width="2" opacity="0.8">
+    <line x1="128" y1="124" x2="154" y2="124"/>
+    <line x1="128" y1="146" x2="152" y2="146"/>
+    <line x1="128" y1="168" x2="148" y2="168"/>
+  </g>
+  <!-- Thumb skeleton -->
+  <line x1="100" y1="152" x2="116" y2="54" stroke="#a7f3d0" stroke-width="2.2"/>
+  <g fill="#ecfdf5" stroke="#10b981" stroke-width="2" filter="url(#glow)">
+    <circle cx="100" cy="152" r="4"/>
+    <circle cx="108" cy="102" r="3.6"/>
+    <circle cx="116" cy="54" r="4.6" fill="#fde047"/>
+  </g>
+  <text x="120" y="223" text-anchor="middle" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="1">BEAM · 竖拇指翠绿光束</text>
+</svg>

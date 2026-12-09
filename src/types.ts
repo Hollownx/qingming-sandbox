@@ -2,13 +2,16 @@ import * as THREE from 'three';
 
 export type SectId = 'sword' | 'thunder' | 'elements' | 'karma';
 
-export type SwordForm = 'LOTUS' | 'DRAGON' | 'SHIELD' | 'DAGENG';
+export type SwordForm = 'LOTUS' | 'DRAGON' | 'SHIELD' | 'DAGENG' | 'CLEAVE' | 'BEAM';
+
+export type CameraMode = 'third' | 'shoulder' | 'first';
 
 export type ArtId =
   | 'sword_dragon'
   | 'sword_shield'
   | 'sword_dageng'
   | 'cleave_sky'
+  | 'orbital_beam'
   | 'thunder_spear'
   | 'thunder_chain'
   | 'fire_talism'
@@ -186,8 +189,19 @@ export const ARTS: ArtSpec[] = [
     name: '青莲剑盾',
     enName: 'Lotus Ward',
     color: '#63ffd4',
-    castHint: '按住 Q 或右键张开 360° 飞剑护体球盾',
-    desc: '所有飞剑回防周身形成半球护盾，可硬抗并弹反 Boss 投掷的烈焰与雷球。',
+    castHint: '握拳手势 / 按住 Q 或右键张开 360° 飞剑护盾',
+    desc: '所有飞剑回防周身形成半球护盾，可硬抗并弹反先驱机甲的等离火球与轨道光束。',
+    mode: 'hold',
+  },
+  {
+    id: 'orbital_beam',
+    key: 'F',
+    sect: 'sword',
+    name: '翠绿光束',
+    enName: 'Orbital Beam',
+    color: '#34f5a5',
+    castHint: '👍 竖拇指手势 / 按住 F 发射贯穿天地的翠绿光束',
+    desc: '高能翠绿轨道灵能束斜贯大地，瞬间凿穿巨型凹坑、炸飞残垣并对机甲造成连续高伤。',
     mode: 'hold',
   },
 ];
@@ -248,6 +262,7 @@ export interface PlayerHudState {
   timeMode: 'run' | 'stop' | 'rewind';
   cleaveLines: number;
   swordForm: SwordForm;
+  cameraMode: CameraMode;
   handsEnabled: boolean;
   handsState: string;
   fps: number;

@@ -262,6 +262,58 @@ export class ElementalArts {
     vfx.showSigil(this.gazePos, 1, '#ff3b3b', 0);
   }
 
+  // 👍 翠绿轨道光束轰击（玩家高能激光）
+  private playerBeamTimer = 0;
+  private playerBeamGroup: THREE.Group | null = null;
+  private playerBeamCore: THREE.Mesh | null = null;
+  private playerBeamGlow: THREE.Mesh | null = null;
+
+  castOrbitalBeam(
+    origin: THREE.Vector3,
+    target: THREE.Vector3,
+    rigid: RigidWorld,
+    terrain: CultivationTerrain,
+    vfx: VfxSystem,
+    onBossHit?: (pos: THREE.Vector3, dmg: number) => void
+  ): void {
+    if (!this.playerBeamGroup) {
+      this.playerBeamGroup = new THREE.Group();
+      const cyl = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
+      cyl.translate(0, 0.5, 0);
+      cyl.rotateX(Math.PI / 2);
+      this.playerBeamCore = new THREE.Mesh(
+        cyl,
+        new THREE.MeshBasicMaterial({ color: 0xecfdf5, transparent: true, opacity: 0.96 })
+      );
+      this.playerBeamGlow = new THREE.Mesh(
+        cyl,
+        new THREE.MeshBasicMaterial({
+          color: 0x34f5a5,
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.playerBeamGroup.add(this.playerBeamGlow, this.playerBeamCore);
+      this.scene.add(this.playerBeamGroup);
+    }
+
+    const start = origin.clone().add(new THREE.Vector3(0, 0.3, 0));
+    const len = Math.max(2, start.distanceTo(target));
+    this.playerBeamGroup.position.copy(start);
+    this.playerBeamGroup.lookAt(target);
+    this.playerBeamGroup.visible = true;
+    this.playerBeamCore?.scale.set(0.28, 0.28, len);
+    this.playerBeamGlow?.scale.set(0.95, 0.95, len);
+    this.playerBeamTimer = 0.26;
+
+    terrain.digCrater(target.x, target.z, 2.4, 0.4);
+    rigid.blast(target, 5.2, 190, 0.55);
+    vfx.burst(target, '#34f5a5', 14, 10, 0.25);
+    onBossHit?.(target, 58);
+  }
+
   // 星坠破空落地
   triggerNadirImpact(
     pos: THREE.Vector3,
@@ -284,6 +336,12 @@ export class ElementalArts {
     onExplosionSound: (heavy: boolean) => void,
     onBossHit?: (pos: THREE.Vector3, dmg: number) => void
   ): void {
+    if (this.playerBeamTimer > 0) {
+      this.playerBeamTimer -= dt;
+      if (this.playerBeamTimer <= 0 && this.playerBeamGroup) {
+        this.playerBeamGroup.visible = false;
+      }
+    }
     if (this.boltTimer > 0) {
       this.boltTimer -= dt;
       if (this.boltTimer <= 0) this.lightningLines.visible = false;

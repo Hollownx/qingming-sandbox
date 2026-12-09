@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#3a2912"/>
+      <stop offset="68%" stop-color="#17141f"/>
+      <stop offset="100%" stop-color="#070a12"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="240" height="240" rx="22" fill="url(#bg)"/>
+  <!-- Hexagonal shield aura -->
+  <polygon points="120,30 186,68 186,144 120,182 54,144 54,68" fill="#f59e0b" fill-opacity="0.06" stroke="url(#gold)" stroke-width="2" stroke-dasharray="10 5" filter="url(#glow)"/>
+  <!-- Clenched fist -->
+  <path d="M88 198 L85 154 C74 146 72 126 78 111 C82 96 95 92 104 95 C110 89 122 89 128 95 C135 90 146 92 151 99 C158 98 165 104 165 114 L163 148 C161 164 150 174 147 198 Z" fill="#1e1b2c" stroke="url(#gold)" stroke-width="3" stroke-linejoin="round" filter="url(#glow)"/>
+  <!-- 4 curled finger segments -->
+  <rect x="85" y="96" width="18" height="30" rx="8" fill="#151828" stroke="#fcd34d" stroke-width="2.2"/>
+  <rect x="103" y="93" width="19" height="32" rx="8" fill="#151828" stroke="#fcd34d" stroke-width="2.2"/>
+  <rect x="122" y="95" width="18" height="30" rx="8" fill="#151828" stroke="#fcd34d" stroke-width="2.2"/>
+  <rect x="140" y="100" width="17" height="27" rx="8" fill="#151828" stroke="#fcd34d" stroke-width="2.2"/>
+  <!-- Thumb locked across knuckles -->
+  <path d="M82 131 C96 122 128 122 134 134 C138 143 126 150 105 148 C90 146 80 140 82 131 Z" fill="#262038" stroke="#fef08a" stroke-width="2.5"/>
+  <!-- Skeleton knuckle joints -->
+  <g fill="#fef9c3" stroke="#f59e0b" stroke-width="2" filter="url(#glow)">
+    <circle cx="94" cy="108" r="3.4"/>
+    <circle cx="112" cy="105" r="3.4"/>
+    <circle cx="131" cy="107" r="3.4"/>
+    <circle cx="148" cy="111" r="3.4"/>
+    <circle cx="129" cy="135" r="4"/>
+    <circle cx="117" cy="170" r="4"/>
+  </g>
+  <text x="120" y="223" text-anchor="middle" fill="#fde68a" font-family="system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="1">SHIELD · 握拳玄甲</text>
+</svg>

@@ -13,16 +13,36 @@ const FINGERS = [
   [17, 18, 19, 20],
 ];
 
+const HAND_CONNECTIONS: [number, number][] = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  [0, 17], [17, 18], [18, 19], [19, 20],
+  [5, 9], [9, 13], [13, 17],
+];
+
+const FORM_LABEL: Record<SwordForm, string> = {
+  DRAGON: '✌️ 剑指游龙',
+  SHIELD: '✊ 握拳玄盾',
+  LOTUS: '🖐️ 张掌青莲',
+  DAGENG: '🤘 道印大庚',
+  CLEAVE: '🤏 捏合断山',
+  BEAM: '👍 竖拇指光束',
+};
+
 function dist3(a: Landmark, b: Landmark): number {
   return Math.hypot(a.x - b.x, a.y - b.y, (a.z ?? 0) - (b.z ?? 0));
 }
 
 /**
- * 基于骨骼伸直率比值（不受手掌朝向与透视角度影响）识别 4 种核心剑诀手势：
- * - 握拳 → 剑盾护体 (SHIELD)
- * - 食指+小指伸直（摇滚/道诀）→ 大庚剑阵 (DAGENG)
- * - 双指剑诀 / 手枪手势 → 游龙随行 (DRAGON)
- * - 自然张掌 → 莲花现世 (LOTUS)
+ * 基于骨骼伸直率与指间比值识别 6 种赛博御剑手势（不受手掌朝向影响）：
+ * - 👍 竖拇指 (四指蜷曲 + 拇指伸直外展) → BEAM (翠绿轨道光束)
+ * - 🤏 拇食捏合 → CLEAVE (时停断山斩)
+ * - ✊ 握拳 (四指蜷曲 + 拇指内扣) → SHIELD (360° 剑盾护体)
+ * - 🤘 食指 + 小指伸直 → DAGENG (大庚金雷剑阵)
+ * - ✌️ 双指剑诀 → DRAGON (游龙穿刺)
+ * - 🖐️ 五指张开 → LOTUS (青莲护体环绕)
  */
 export function classifySwordGesture(lm: Landmark[]): {
   form: SwordForm;
@@ -35,23 +55,29 @@ export function classifySwordGesture(lm: Landmark[]): {
     return dist3(lm[a], lm[d]) / (chain || 1e-4);
   });
 
-  const out = ratios.map((r) => r > 0.86);
+  const thumbChain = dist3(lm[1], lm[2]) + dist3(lm[2], lm[3]) + dist3(lm[3], lm[4]);
+  const thumbRatio = dist3(lm[1], lm[4]) / (thumbChain || 1e-4);
+
+  const out = ratios.map((r) => r > 0.85);
   const folded = ratios.map((r) => r < 0.72);
   const palmSize = dist3(lm[0], lm[9]) || 1e-4;
   const pinch = dist3(lm[4], lm[8]) / palmSize < 0.34;
+  const thumbOut = thumbRatio > 0.78 && dist3(lm[4], lm[5]) / palmSize > 0.56;
 
   const isRock = out[0] && folded[1] && folded[2] && out[3];
   const isSword = out[0] && out[1] && folded[2] && folded[3];
   const isPalm = out[0] && out[1] && out[2] && out[3];
-  const isFist = folded.every(Boolean);
+  const all4Folded = folded.every(Boolean);
 
   let form: SwordForm = 'LOTUS';
-  if (isFist) form = 'SHIELD';
+  if (all4Folded && thumbOut) form = 'BEAM';
+  else if (all4Folded) form = 'SHIELD';
+  else if (pinch && !isRock) form = 'CLEAVE';
   else if (isRock) form = 'DAGENG';
   else if (isSword) form = 'DRAGON';
   else if (isPalm) form = 'LOTUS';
 
-  const tip = form === 'DRAGON' ? lm[8] : lm[9];
+  const tip = form === 'DRAGON' || form === 'CLEAVE' ? lm[8] : lm[9];
   return {
     form,
     aimU: 1 - tip.x,
@@ -62,13 +88,15 @@ export function classifySwordGesture(lm: Landmark[]): {
 
 export class HandGestureService {
   enabled = false;
-  status = '未开启 (按 G 启用摄像头剑诀)';
+  status = '未开启 (按 G 或点击按钮启用摄像头手势)';
   detectedForm: SwordForm = 'LOTUS';
   aimU = 0.5;
   aimV = 0.5;
   pinching = false;
 
   private video: HTMLVideoElement | null = null;
+  private pipCanvas: HTMLCanvasElement | null = null;
+  private pipCtx: CanvasRenderingContext2D | null = null;
   private stream: MediaStream | null = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private landmarker: any = null;
@@ -81,7 +109,7 @@ export class HandGestureService {
       this.stop();
       return;
     }
-    this.status = '正在请求摄像头与手势模型...';
+    this.status = '正在请求摄像头与 MediaPipe 手势识别模型...';
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('当前浏览器不支持摄像头访问');
@@ -102,19 +130,91 @@ export class HandGestureService {
       const files = await FilesetResolver.forVisionTasks(wasmBase);
       this.landmarker = await HandLandmarker.createFromOptions(files, {
         baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+          modelAssetPath:
+            'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
         numHands: 1,
       });
 
+      this.mountPipCanvas();
       this.enabled = true;
-      this.status = '手势御剑已就绪 (双指游龙 / 握拳剑盾 / 张掌青莲 / 🤘大庚)';
+      this.status = '手势御剑已就绪 · 识别 6 式手印中';
     } catch (err) {
       this.stop();
       this.status = `手势启动失败: ${err instanceof Error ? err.message : String(err)}`;
     }
+  }
+
+  private mountPipCanvas(): void {
+    this.pipCanvas?.remove();
+    const c = document.createElement('canvas');
+    c.width = 232;
+    c.height = 174;
+    c.id = 'hand-pip-canvas';
+    Object.assign(c.style, {
+      position: 'fixed',
+      right: '16px',
+      bottom: '132px',
+      width: '232px',
+      height: '174px',
+      borderRadius: '14px',
+      border: '1px solid rgba(52, 245, 165, 0.5)',
+      boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
+      background: '#050b14',
+      zIndex: '25',
+      pointerEvents: 'none',
+    });
+    document.body.appendChild(c);
+    this.pipCanvas = c;
+    this.pipCtx = c.getContext('2d');
+  }
+
+  private drawPip(lm: Landmark[] | undefined, progress: number, candidate: SwordForm): void {
+    const ctx = this.pipCtx;
+    const c = this.pipCanvas;
+    const v = this.video;
+    if (!ctx || !c || !v) return;
+
+    const w = c.width;
+    const h = c.height;
+    ctx.save();
+    ctx.clearRect(0, 0, w, h);
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(v, 0, 0, w, h);
+    ctx.restore();
+
+    if (lm) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const pa = lm[a];
+        const pb = lm[b];
+        ctx.beginPath();
+        ctx.moveTo((1 - pa.x) * w, pa.y * h);
+        ctx.lineTo((1 - pb.x) * w, pb.y * h);
+        ctx.stroke();
+      }
+      for (let i = 0; i < lm.length; i++) {
+        const p = lm[i];
+        ctx.fillStyle = i === 4 || i === 8 ? '#fde047' : '#34f5a5';
+        ctx.beginPath();
+        ctx.arc((1 - p.x) * w, p.y * h, i % 4 === 0 ? 3.5 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Bottom status bar inside PiP
+    ctx.fillStyle = 'rgba(4, 12, 22, 0.78)';
+    ctx.fillRect(0, h - 28, w, 28);
+    ctx.fillStyle = '#34f5a5';
+    ctx.fillRect(0, h - 3, w * progress, 3);
+    ctx.fillStyle = '#ecfdf5';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.fillText(lm ? `${FORM_LABEL[candidate]}` : '请将单手放入镜头内...', 10, h - 10);
   }
 
   poll(nowSec: number): void {
@@ -124,20 +224,30 @@ export class HandGestureService {
 
     const res = this.landmarker.detectForVideo(this.video, performance.now());
     const lm = res?.landmarks?.[0] as Landmark[] | undefined;
-    if (!lm) return;
+    if (!lm) {
+      this.pinching = false;
+      this.drawPip(undefined, 0, this.detectedForm);
+      return;
+    }
 
     const g = classifySwordGesture(lm);
     this.aimU = g.aimU;
     this.aimV = g.aimV;
     this.pinching = g.pinch;
 
-    // 250ms 防抖状态机
+    let progress = 1;
     if (g.form !== this.pendingForm) {
       this.pendingForm = g.form;
       this.pendingSince = nowSec;
-    } else if (nowSec - this.pendingSince > 0.25) {
-      this.detectedForm = g.form;
+      progress = 0;
+    } else {
+      const held = nowSec - this.pendingSince;
+      progress = Math.min(1, held / 0.25);
+      if (held > 0.25) {
+        this.detectedForm = g.form;
+      }
     }
+    this.drawPip(lm, progress, g.form);
   }
 
   stop(): void {
@@ -147,6 +257,9 @@ export class HandGestureService {
     this.video = null;
     this.landmarker?.close?.();
     this.landmarker = null;
-    this.status = '未开启 (按 G 启用摄像头剑诀)';
+    this.pipCanvas?.remove();
+    this.pipCanvas = null;
+    this.pipCtx = null;
+    this.status = '未开启 (按 G 或点击按钮启用摄像头手势)';
   }
 }

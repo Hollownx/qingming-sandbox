@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#0f3e3b"/>
+      <stop offset="68%" stop-color="#081826"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </radialGradient>
+    <linearGradient id="jade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a7f3d0"/>
+      <stop offset="100%" stop-color="#2ee59d"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="240" height="240" rx="22" fill="url(#bg)"/>
+  <circle cx="120" cy="116" r="82" fill="none" stroke="#2ee59d" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="4 6"/>
+  <!-- Open 5-finger palm -->
+  <path d="M90 198 L87 154 L61 124 C56 117 65 109 72 115 L91 133 L88 68 C87 60 98 59 99 67 L105 112 L113 48 C114 40 126 40 126 48 L125 111 L138 56 C140 48 151 50 149 58 L140 116 L158 76 C161 69 172 74 168 82 L149 144 C147 162 142 175 140 198 Z" fill="#0d292d" stroke="url(#jade)" stroke-width="2.8" stroke-linejoin="round" filter="url(#glow)"/>
+  <!-- Cyber palm core & skeleton -->
+  <circle cx="118" cy="144" r="14" fill="#2ee59d" fill-opacity="0.14" stroke="#6ee7b7" stroke-width="1.5"/>
+  <g stroke="#5eead4" stroke-width="1.9" opacity="0.9">
+    <line x1="115" y1="168" x2="67" y2="120"/>
+    <line x1="115" y1="168" x2="93" y2="66"/>
+    <line x1="115" y1="168" x2="120" y2="48"/>
+    <line x1="115" y1="168" x2="143" y2="57"/>
+    <line x1="115" y1="168" x2="162" y2="80"/>
+  </g>
+  <g fill="#ecfdf5" stroke="#10b981" stroke-width="2" filter="url(#glow)">
+    <circle cx="115" cy="168" r="4"/>
+    <circle cx="67" cy="120" r="3.8" fill="#fde68a"/>
+    <circle cx="93" cy="66" r="3.8" fill="#fde68a"/>
+    <circle cx="120" cy="48" r="4" fill="#fde68a"/>
+    <circle cx="143" cy="57" r="3.8" fill="#fde68a"/>
+    <circle cx="162" cy="80" r="3.8" fill="#fde68a"/>
+  </g>
+  <text x="120" y="223" text-anchor="middle" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="1">LOTUS · 五指张开莲华</text>
+</svg>

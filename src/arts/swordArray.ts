@@ -68,10 +68,14 @@ export class SwordArrayController {
     }
 
     const swordGeo = buildHanSwordGeometry();
-    const swordMat = new THREE.MeshBasicMaterial({
-      color: 0x26f79c,
+    const swordMat = new THREE.MeshStandardMaterial({
+      color: 0xd1fae5,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.75,
+      metalness: 0.88,
+      roughness: 0.16,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.96,
     });
     this.swordMesh = new THREE.InstancedMesh(swordGeo, swordMat, maxSwords);
     this.swordMesh.frustumCulled = false;

@@ -102,7 +102,11 @@ export class CultivationTerrain {
       this.stateData[i * 4 + 3] = 90;
     }
 
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.tState = { value: this.stateTex };
       shader.uniforms.uHalf = { value: HALF_WORLD };
@@ -122,18 +126,21 @@ export class CultivationTerrain {
           vec2 mUv = (vWorldPos.xz + uHalf) * uInvSize;
           vec4 st = texture2D(tState, clamp(mUv, 0.001, 0.999));
           float h = vWorldPos.y;
-          vec3 fresh = mix(vec3(0.19, 0.44, 0.25), vec3(0.32, 0.56, 0.30), smoothstep(0.0, 5.0, h));
-          vec3 peakRock = vec3(0.20, 0.27, 0.31);
-          vec3 shore = vec3(0.42, 0.37, 0.27);
+          vec3 fresh = mix(vec3(0.16, 0.48, 0.30), vec3(0.34, 0.68, 0.36), smoothstep(0.0, 5.0, h));
+          vec3 peakRock = vec3(0.28, 0.36, 0.44);
+          vec3 shore = vec3(0.46, 0.42, 0.32);
           vec3 col = mix(shore, fresh, smoothstep(-0.35, 0.35, h));
           col = mix(col, peakRock, smoothstep(5.5, 16.0, h));
-          // 青石道与宗门平台着色
+          // 青石道与灵能导轨着色
           float pathD = abs(vWorldPos.x - sin(vWorldPos.z * 0.08) * 3.0);
-          col = mix(col, vec3(0.45, 0.44, 0.41), (1.0 - smoothstep(1.2, 2.5, pathD)) * step(-28.0, vWorldPos.z) * step(vWorldPos.z, 26.0));
+          float onRoad = (1.0 - smoothstep(1.2, 2.5, pathD)) * step(-28.0, vWorldPos.z) * step(vWorldPos.z, 26.0);
+          float circuit = smoothstep(0.92, 0.99, sin(vWorldPos.z * 2.4)) * (1.0 - smoothstep(0.25, 0.55, pathD));
+          col = mix(col, vec3(0.62, 0.67, 0.74), onRoad);
+          col += vec3(0.18, 0.85, 0.72) * circuit * onRoad * 0.55;
           // 焦黑、寒冰、余烬
           col = mix(col, vec3(0.11, 0.09, 0.08), st.r);
-          col = mix(col, vec3(0.75, 0.90, 1.00), st.g * 0.88);
-          col += vec3(1.1, 0.36, 0.05) * st.b * 1.4;
+          col = mix(col, vec3(0.75, 0.92, 1.00), st.g * 0.88);
+          col += vec3(1.2, 0.42, 0.06) * st.b * 1.5;
           diffuseColor.rgb *= col;
           `
         );
@@ -143,15 +150,15 @@ export class CultivationTerrain {
     this.mesh.receiveShadow = true;
     scene.add(this.mesh);
 
-    // 灵溪水镜（可被寒冰冻结）
+    // 灵溪水镜（PBR 镜面水波，反射蓝天与金属光效）
     const wGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
     wGeo.rotateX(-Math.PI / 2);
-    const wMat = new THREE.MeshPhongMaterial({
-      color: 0x246b73,
-      specular: 0x99f6e4,
-      shininess: 90,
+    const wMat = new THREE.MeshStandardMaterial({
+      color: 0x0f766e,
+      metalness: 0.76,
+      roughness: 0.14,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
     });
     this.waterMesh = new THREE.Mesh(wGeo, wMat);
     this.waterMesh.position.y = WATER_LEVEL;
@@ -164,7 +171,7 @@ export class CultivationTerrain {
   private addRemotePeaks(scene: THREE.Scene): void {
     // 远景青绿山水剪影环峰
     const group = new THREE.Group();
-    const peakMat = new THREE.MeshLambertMaterial({ color: 0x1a3842 });
+    const peakMat = new THREE.MeshStandardMaterial({ color: 0x20455e, roughness: 0.75, metalness: 0.12 });
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const dist = 128 + (i % 3) * 18;

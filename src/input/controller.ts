@@ -16,6 +16,8 @@ export interface FrameInput {
   toggleBookPressed: boolean;
   toggleBossPressed: boolean;
   toggleHandsPressed: boolean;
+  toggleViewPressed: boolean;
+  toggleGuidePressed: boolean;
   toggleMutePressed: boolean;
   selectIndex: number | null;
   wheelStep: number;
@@ -85,7 +87,11 @@ export class InputController {
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
 
-    const keyCodes = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyT', 'KeyQ'];
+    const keyCodes = [
+      'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5',
+      'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0',
+      'KeyT', 'KeyQ', 'KeyF',
+    ];
     let selectIndex: number | null = null;
     for (let i = 0; i < keyCodes.length; i++) {
       if (this.pressed.has(keyCodes[i])) {
@@ -116,6 +122,8 @@ export class InputController {
       toggleBookPressed: this.pressed.has('Tab'),
       toggleBossPressed: this.pressed.has('KeyB'),
       toggleHandsPressed: this.pressed.has('KeyG'),
+      toggleViewPressed: this.pressed.has('KeyV'),
+      toggleGuidePressed: this.pressed.has('KeyH'),
       toggleMutePressed: this.pressed.has('KeyM'),
       selectIndex,
       wheelStep: this.wheel,

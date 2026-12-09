@@ -225,7 +225,11 @@ export class StructureRenderer {
   constructor(scene: THREE.Scene, world: RigidWorld) {
     const count = Math.max(1, world.bodies.length);
     const geo = new THREE.BoxGeometry(2, 2, 2);
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.48,
+      roughness: 0.28,
+    });
     this.mesh = new THREE.InstancedMesh(geo, mat, count);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
