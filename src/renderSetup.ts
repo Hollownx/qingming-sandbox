@@ -28,7 +28,12 @@ export interface QualityTargets {
 interface RigState {
   container: HTMLElement;
   sun: THREE.DirectionalLight;
+  /** What was last applied, so re-applying an unchanged profile costs nothing. */
+  applied: { w: number; h: number; ratio: number; samples: number; shadow: number } | null;
 }
+
+/** A drawing buffer past this is where GPUs start dropping the WebGL context. */
+const MAX_PIXELS = 2560 * 1440;
 
 /** How often the shadow map is redrawn, counted in scene renders. */
 interface ShadowTick {
@@ -77,13 +82,30 @@ function applyRenderQuality(
   const w = container.clientWidth || window.innerWidth;
   const h = container.clientHeight || window.innerHeight;
 
-  const ratio = Math.min(window.devicePixelRatio || 1, profile.ratio) * profile.scale;
+  let ratio = Math.min(window.devicePixelRatio || 1, profile.ratio) * profile.scale;
+  const pixels = w * h * ratio * ratio;
+  if (pixels > MAX_PIXELS) ratio *= Math.sqrt(MAX_PIXELS / pixels);
+  const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
+
+  const state = rigStates.get(renderer);
+  const same =
+    state?.applied !== null &&
+    state?.applied !== undefined &&
+    state.applied.w === w &&
+    state.applied.h === h &&
+    state.applied.ratio === ratio &&
+    state.applied.samples === samples &&
+    state.applied.shadow === profile.shadow;
+  if (state) state.applied = { w, h, ratio, samples, shadow: profile.shadow };
+  // Re-allocating the targets and the shadow map on every call is how a mode
+  // change or a reset ends up churning GPU memory; only do it when something moved.
+  if (same) return;
+
   renderer.setPixelRatio(ratio);
   renderer.setSize(w, h);
   composer.setPixelRatio(ratio);
   composer.setSize(w, h);
 
-  const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
   for (const target of [composer.renderTarget1, composer.renderTarget2]) {
     if (target.samples !== samples) {
       target.samples = samples;
@@ -154,7 +176,7 @@ export function createGoldenHourRenderRig(
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
-  rigStates.set(renderer, { container, sun: sunLight });
+  rigStates.set(renderer, { container, sun: sunLight, applied: null });
   installShadowTick(scene);
   applyRenderQuality(profile, renderer, composer, sunLight, container);
 
