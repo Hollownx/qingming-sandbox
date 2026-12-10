@@ -1,205 +1,116 @@
-import { feelBus } from '../feel/bus';
-import type { ArtId, BossFightResult, BossId, Difficulty, Grade, SlotLimitState } from '../types';
-import { BOSS_ROSTER } from '../boss/bossVariants';
+import type { Difficulty, SpellKey } from '../types';
 
-const BESTS_KEY = 'qingming.bests.v1';
-const TAMED_KEY = 'qingming.tamed.mahoraga';
+/**
+ * Boss mode's rules, as the public page describes Hyperion's fight: nine spells
+ * on keys 1 to 9, six dashes that come back, and a best time per difficulty.
+ * There is no score and no grade — the page keeps a time, not points.
+ */
 
-export const BOSS_LOADOUTS: Record<BossId, ArtId[]> = {
-  pioneer: [
-    'cleave_sky',
-    'orbital_beam',
-    'fire_talism',
-    'thunder_spear',
-    'nadir_drop',
-    'shrine_cleave',
-    'gaze_weight',
-    'sword_dageng',
-    'time_karma',
-  ],
-  mahoraga: [
-    'sword_dragon',
-    'fire_talism',
-    'frost_breath',
-    'cleave_sky',
-    'singularity',
-    'sword_dageng',
-    'void_purple',
-    'time_karma',
-    'shrine_cleave',
-  ],
-  ashking: [
-    'sword_dragon',
-    'fire_talism',
-    'frost_breath',
-    'wind_gust',
-    'cleave_sky',
-    'wind_tornado',
-    'singularity',
-    'time_karma',
-    'domain_expand',
-  ],
+/** `his` multiplies the damage he deals, `yours` the damage he takes. */
+export const BOSS_DIFFICULTY: Record<Difficulty, { his: number; yours: number }> = {
+  easy: { his: 0.3, yours: 2.5 },
+  normal: { his: 0.6, yours: 1.5 },
+  hard: { his: 1, yours: 1 },
 };
 
-interface LimitRule {
-  cool?: number;
-  charges?: number;
-  opening?: boolean;
-}
+/** `air` is the refill while the wizard is off the ground; `rest` is the pause after a dash. */
+export const BOSS_DASHES = {
+  most: 6,
+  fill: 2.2,
+  air: 4.8,
+  rest: 0.6,
+} as const;
 
-export const BOSS_TUNING = {
-  limits: {
-    pioneer: {
-      orbital_beam: { cool: 9 },
-      thunder_spear: { cool: 10 },
-      nadir_drop: { cool: 22 },
-      sword_dageng: { cool: 32 },
-      time_karma: { cool: 35 },
-      shrine_cleave: { charges: 1, opening: true },
-    } as Partial<Record<ArtId, LimitRule>>,
-    mahoraga: {
-      cleave_sky: { cool: 8 },
-      singularity: { cool: 30 },
-      time_karma: { cool: 35 },
-      sword_dageng: { cool: 32 },
-      void_purple: { cool: 42 },
-      shrine_cleave: { charges: 1, opening: true },
-    } as Partial<Record<ArtId, LimitRule>>,
-    ashking: {
-      cleave_sky: { cool: 8 },
-      wind_tornado: { cool: 25 },
-      singularity: { cool: 30 },
-      time_karma: { cool: 35 },
-      domain_expand: { charges: 1, opening: true },
-    } as Partial<Record<ArtId, LimitRule>>,
-  },
-  openingDuration: 8,
-  rail: {
-    hitCap: 0.12,
-    burstWindow: 3,
-    burstCap: 0.18,
-    floors: [2 / 3, 1 / 3] as const,
-  },
-  timePar: { pioneer: 95, mahoraga: 120, ashking: 135 } as Record<BossId, number>,
-};
+export const BOSS_HEALTH = 1000;
 
-interface BestEntry {
-  score: number;
-  grade: Grade;
+const LEVEL_KEY = 'qingming.boss.level';
+const BESTS_KEY = 'qingming.boss.best';
+const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'hard'];
+
+export type BossBests = Partial<Record<Difficulty, number>>;
+
+export interface BossFightResult {
+  difficulty: Difficulty;
+  victory: boolean;
+  /** Fight length in seconds. */
   elapsed: number;
+  /** Best seconds for this difficulty after this fight; `null` when there is no record yet. */
+  bestTime: number | null;
+  isNewBest: boolean;
+  damageTaken: number;
 }
 
-export function loadBests(): Partial<Record<string, BestEntry>> {
+export function loadDifficulty(): Difficulty {
+  try {
+    const raw = localStorage.getItem(LEVEL_KEY);
+    return raw === 'easy' || raw === 'normal' || raw === 'hard' ? raw : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+
+export function saveDifficulty(difficulty: Difficulty): void {
+  try {
+    localStorage.setItem(LEVEL_KEY, difficulty);
+  } catch {
+    // storage can be full or blocked; the choice still holds for this session
+  }
+}
+
+export function loadBests(): BossBests {
   try {
     const raw = localStorage.getItem(BESTS_KEY);
-    return raw ? JSON.parse(raw) : {};
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const bests: BossBests = {};
+    for (const d of DIFFICULTIES) {
+      const v = parsed[d];
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) bests[d] = v;
+    }
+    return bests;
   } catch {
     return {};
   }
 }
 
-export function clearBests(): void {
+function saveBests(bests: BossBests): void {
   try {
-    localStorage.removeItem(BESTS_KEY);
-    localStorage.removeItem(TAMED_KEY);
+    localStorage.setItem(BESTS_KEY, JSON.stringify(bests));
   } catch {
     // ignore storage errors
   }
 }
 
-export function isMahoragaTamed(): boolean {
-  try {
-    return localStorage.getItem(TAMED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function setMahoragaTamed(): void {
-  try {
-    localStorage.setItem(TAMED_KEY, '1');
-  } catch {
-    // ignore
-  }
-}
-
-export function gradeForScore(score: number): Grade {
-  if (score >= 860) return 'S';
-  if (score >= 720) return 'A';
-  if (score >= 560) return 'B';
-  if (score >= 400) return 'C';
-  return 'D';
+export function bestTime(difficulty: Difficulty): number | null {
+  return loadBests()[difficulty] ?? null;
 }
 
 export class BossFightSession {
   active = false;
-  bossId: BossId = 'pioneer';
-  difficulty: Difficulty = 'normal';
+  difficulty: Difficulty = loadDifficulty();
+  /** Seconds the fight has run, in real time. */
   elapsed = 0;
-  openingTimer = 0;
   damageTaken = 0;
-  phaseFloorIndex = 0;
 
-  tallies = {
-    breaks: 0,
-    thermal: 0,
-    deflects: 0,
-    sunCuts: 0,
-    verdictBroken: 0,
-    jams: 0,
-  };
+  /** Dash charges left; the game copies this onto the rig and the HUD draws it. */
+  dashes: number = BOSS_DASHES.most;
+  readonly maxDashes: number = BOSS_DASHES.most;
+  /** 0..1 of the charge that is coming back. */
+  dashFill = 0;
 
-  private cooldowns = new Map<ArtId, number>();
-  private charges = new Map<ArtId, number>();
-  private burstLog: { t: number; dmg: number }[] = [];
-  private unsubs: (() => void)[] = [];
+  private restLeft = 0;
+  private grounded = true;
 
-  constructor() {
-    this.unsubs.push(
-      feelBus.on('posture:break', () => {
-        if (!this.active) return;
-        this.tallies.breaks++;
-        this.openingTimer = BOSS_TUNING.openingDuration;
-      }),
-      feelBus.on('opening', (e) => {
-        if (this.active) this.openingTimer = Math.max(this.openingTimer, e.duration);
-      }),
-      feelBus.on('thermal', () => {
-        if (this.active) this.tallies.thermal++;
-      }),
-      feelBus.on('deflect', () => {
-        if (this.active) this.tallies.deflects++;
-      }),
-      feelBus.on('sunCut', () => {
-        if (this.active) this.tallies.sunCuts++;
-      }),
-      feelBus.on('verdictBroken', () => {
-        if (this.active) this.tallies.verdictBroken++;
-      }),
-      feelBus.on('wheelJam', () => {
-        if (this.active) this.tallies.jams++;
-      })
-    );
-  }
-
-  start(bossId: BossId, difficulty: Difficulty): void {
+  start(difficulty: Difficulty): void {
     this.active = true;
-    this.bossId = bossId;
     this.difficulty = difficulty;
+    saveDifficulty(difficulty);
     this.elapsed = 0;
-    this.openingTimer = 0;
     this.damageTaken = 0;
-    this.phaseFloorIndex = 0;
-    this.tallies = { breaks: 0, thermal: 0, deflects: 0, sunCuts: 0, verdictBroken: 0, jams: 0 };
-    this.cooldowns.clear();
-    this.charges.clear();
-    this.burstLog = [];
-
-    const rules = BOSS_TUNING.limits[bossId];
-    for (const artId of BOSS_LOADOUTS[bossId]) {
-      const rule = rules[artId];
-      if (rule?.charges != null) this.charges.set(artId, rule.charges);
-    }
+    this.dashes = this.maxDashes;
+    this.dashFill = 0;
+    this.restLeft = 0;
+    this.grounded = true;
   }
 
   stop(): void {
@@ -209,132 +120,95 @@ export class BossFightSession {
   update(realDt: number, timeStopped: boolean): void {
     if (!this.active) return;
     this.elapsed += realDt;
-    // Eclipse Boss Mode rule: cooldowns & opening window freeze during Time Stop
+    // Time Stop freezes the world, and the dashes he gives you with it.
     if (timeStopped) return;
 
-    if (this.openingTimer > 0) this.openingTimer = Math.max(0, this.openingTimer - realDt);
-    for (const [id, cd] of this.cooldowns) {
-      if (cd > 0) this.cooldowns.set(id, Math.max(0, cd - realDt));
+    if (this.dashes >= this.maxDashes) {
+      this.dashFill = 0;
+      return;
     }
+    if (this.restLeft > 0) {
+      this.restLeft = Math.max(0, this.restLeft - realDt);
+      return;
+    }
+    const perCharge = this.grounded ? BOSS_DASHES.fill : BOSS_DASHES.air;
+    this.dashFill += realDt / perCharge;
+    while (this.dashFill >= 1 && this.dashes < this.maxDashes) {
+      this.dashes++;
+      this.dashFill -= 1;
+    }
+    if (this.dashes >= this.maxDashes) this.dashFill = 0;
   }
 
-  canCast(id: ArtId, timeStopped: boolean): boolean {
+  /** The game calls this before a dash; `false` means there is no charge to spend. */
+  spendDash(): boolean {
     if (!this.active) return true;
-    if (id === 'time_karma' && timeStopped) return true;
-    const rule = BOSS_TUNING.limits[this.bossId][id];
-    if (!rule) return true;
-    if (rule.opening && this.openingTimer <= 0) return false;
-    if ((this.cooldowns.get(id) ?? 0) > 0) return false;
-    if (rule.charges != null && (this.charges.get(id) ?? 0) <= 0) return false;
+    if (this.dashes <= 0) return false;
+    this.dashes--;
+    this.restLeft = BOSS_DASHES.rest;
     return true;
   }
 
-  recordCast(id: ArtId): void {
-    if (!this.active) return;
-    const rule = BOSS_TUNING.limits[this.bossId][id];
-    if (!rule) return;
-    if (rule.cool) this.cooldowns.set(id, rule.cool);
-    if (rule.charges != null) this.charges.set(id, Math.max(0, (this.charges.get(id) ?? 1) - 1));
+  /** Dash charges come back slower in the air. */
+  setGrounded(grounded: boolean): void {
+    this.grounded = grounded;
   }
 
-  getSlotLimits(bar: ArtId[]): SlotLimitState[] {
-    const rules = this.active ? BOSS_TUNING.limits[this.bossId] : {};
-    return bar.map((id) => {
-      const rule = rules[id];
-      const cool = this.cooldowns.get(id) ?? 0;
-      const charges = rule?.charges != null ? (this.charges.get(id) ?? 0) : null;
-      const needsOpening = !!rule?.opening && this.openingTimer <= 0;
-      return {
-        id,
-        cool,
-        maxCool: rule?.cool ?? 0,
-        charges,
-        needsOpening,
-        blocked: this.active && (cool > 0 || needsOpening || (charges !== null && charges <= 0)),
-      };
-    });
+  /** The fight has no spell limits: every one of the nine is always castable. */
+  canCast(_key: SpellKey, _timeStopped: boolean): boolean {
+    return true;
   }
 
-  filterBossDamage(rawDmg: number, currentHp: number, maxHp: number): { dmg: number; phaseChanged: boolean; newPhaseIdx: number } {
-    if (!this.active || rawDmg <= 0) return { dmg: rawDmg, phaseChanged: false, newPhaseIdx: this.phaseFloorIndex };
+  /** Kept for API compatibility; nothing is limited, so nothing is recorded. */
+  recordCast(_key: SpellKey): void {
+    // no cooldown table in this fight
+  }
 
-    const singleCap = maxHp * BOSS_TUNING.rail.hitCap;
-    let dmg = Math.min(rawDmg, singleCap);
+  /** Best time for a difficulty, or `null` when there is no record yet. */
+  bestTime(difficulty: Difficulty): number | null {
+    return bestTime(difficulty);
+  }
 
-    const win = BOSS_TUNING.rail.burstWindow;
-    this.burstLog = this.burstLog.filter((b) => this.elapsed - b.t <= win);
-    const used = this.burstLog.reduce((s, b) => s + b.dmg, 0);
-    const burstAvail = Math.max(8, maxHp * BOSS_TUNING.rail.burstCap - used);
-    dmg = Math.min(dmg, burstAvail);
-    this.burstLog.push({ t: this.elapsed, dmg });
+  /** Called by the game with the damage that actually got through to the wizard. */
+  recordHurt(dmg: number): void {
+    if (!this.active || dmg <= 0) return;
+    this.damageTaken += dmg;
+  }
 
-    let phaseChanged = false;
-    const floors = BOSS_TUNING.rail.floors;
-    if (this.phaseFloorIndex < floors.length) {
-      const floorHp = maxHp * floors[this.phaseFloorIndex];
-      if (currentHp - dmg <= floorHp && currentHp > floorHp) {
-        dmg = Math.max(1, currentHp - floorHp);
-        this.phaseFloorIndex++;
-        phaseChanged = true;
-      }
-    }
-    return { dmg, phaseChanged, newPhaseIdx: this.phaseFloorIndex };
+  /** The damage that lands on Hyperion: never more than the life he has left. */
+  filterBossDamage(raw: number, hp: number, _max: number): number {
+    if (!this.active || raw <= 0) return 0;
+    return Math.min(raw, Math.max(0, hp));
+  }
+
+  slotCooldowns(bar: SpellKey[]): (number | null)[] {
+    const out: (number | null)[] = [];
+    for (let i = 0; i < bar.length; i++) out.push(null);
+    return out;
+  }
+
+  slotBlocked(bar: SpellKey[]): boolean[] {
+    const out: boolean[] = [];
+    for (let i = 0; i < bar.length; i++) out.push(false);
+    return out;
   }
 
   finish(victory: boolean): BossFightResult {
     this.active = false;
-    const profile = BOSS_ROSTER[this.bossId];
-    if (victory && this.bossId === 'mahoraga') setMahoragaTamed();
-
-    const par = BOSS_TUNING.timePar[this.bossId];
-    const timePts = victory ? Math.max(0, Math.min(360, 360 * (1 - (this.elapsed - par * 0.45) / (par * 1.15)))) : 0;
-    const cleanPts = victory ? Math.max(0, 300 - this.damageTaken * 1.4) : Math.max(0, 120 - this.damageTaken * 0.8);
-    const stylePts = Math.min(
-      340,
-      this.tallies.breaks * 70 +
-        this.tallies.thermal * 45 +
-        this.tallies.sunCuts * 65 +
-        this.tallies.verdictBroken * 85 +
-        this.tallies.jams * 70 +
-        this.tallies.deflects * 30
-    );
-    const score = Math.round(Math.max(0, Math.min(1000, timePts + cleanPts + stylePts)));
-    const grade = victory ? gradeForScore(score) : 'D';
-
-    const bestKey = `${this.bossId}:${this.difficulty}`;
     const bests = loadBests();
-    const prev = bests[bestKey]?.score ?? 0;
-    const isNewBest = victory && score > prev;
+    const previous = bests[this.difficulty];
+    const isNewBest = victory && (previous === undefined || this.elapsed < previous);
     if (isNewBest) {
-      bests[bestKey] = { score, grade, elapsed: Math.round(this.elapsed) };
-      try {
-        localStorage.setItem(BESTS_KEY, JSON.stringify(bests));
-      } catch {
-        // ignore
-      }
+      bests[this.difficulty] = Math.round(this.elapsed * 10) / 10;
+      saveBests(bests);
     }
-
     return {
-      bossId: this.bossId,
-      bossName: profile.name,
       difficulty: this.difficulty,
       victory,
-      score,
-      grade,
-      bestScore: Math.max(prev, score),
-      isNewBest,
       elapsed: this.elapsed,
+      bestTime: bests[this.difficulty] ?? null,
+      isNewBest,
       damageTaken: Math.round(this.damageTaken),
-      breaks: this.tallies.breaks,
-      thermal: this.tallies.thermal,
-      sunCuts: this.tallies.sunCuts,
-      verdictBroken: this.tallies.verdictBroken,
-      jams: this.tallies.jams,
     };
-  }
-
-  dispose(): void {
-    for (const u of this.unsubs) u();
-    this.unsubs = [];
   }
 }

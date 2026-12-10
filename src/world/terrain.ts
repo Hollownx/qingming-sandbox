@@ -11,7 +11,28 @@ interface Crater {
   z: number;
   r: number;
   depth: number;
+  /** Set when the crater is a trench dug along a segment. */
+  seg?: { ax: number; az: number; bx: number; bz: number };
 }
+
+/** Where the world's five buildings stand; the ground is flattened under each. */
+export interface BuildingSite {
+  key: 'keep' | 'cottage' | 'mill' | 'abbey' | 'tower';
+  x: number;
+  z: number;
+  /** Radius of the flattened pad. */
+  r: number;
+  /** Height the pad is flattened to. */
+  h: number;
+}
+
+export const BUILDING_SITES: readonly BuildingSite[] = [
+  { key: 'keep', x: -24, z: -14, r: 10, h: 1.3 },
+  { key: 'tower', x: 23, z: -12, r: 7.5, h: 1.2 },
+  { key: 'cottage', x: -20, z: 14, r: 7, h: 1.0 },
+  { key: 'mill', x: 12, z: 26, r: 7.5, h: 1.0 },
+  { key: 'abbey', x: -33, z: -33, r: 12, h: 1.5 },
+];
 
 const NEAR = [
   [1, 0], [-1, 0], [0, 1], [0, -1],
@@ -32,6 +53,15 @@ function vnoise(x: number, z: number): number {
   const c = hash2(ix, iz + 1);
   const d = hash2(ix + 1, iz + 1);
   return (a * (1 - ux) + b * ux) * (1 - uz) + (c * (1 - ux) + d * ux) * uz;
+}
+
+/** Distance from a point to a trench's centre line, clamped to the segment. */
+function distToSegment(x: number, z: number, s: { ax: number; az: number; bx: number; bz: number }): number {
+  const dx = s.bx - s.ax;
+  const dz = s.bz - s.az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / len2)) : 0;
+  return Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t));
 }
 
 /**
@@ -55,14 +85,12 @@ export class CultivationTerrain {
 
   private geo: THREE.PlaneGeometry;
   private posAttr: THREE.BufferAttribute;
-  private baseHeights: Float32Array;
   private windDir = new THREE.Vector2(0.75, 0.45).normalize();
   private fireAcc = 0;
 
-  // 宗门平坦区（青石镇岳塔、歇山亭、石牌坊、论剑台）
+  // 平坦区：五座建筑的地基 + 北侧 Boss 擂台 + 中央论剑台
   private pads = [
-    { x: -18, z: -12, r: 9.5, h: 1.1 },
-    { x: 16, z: -8, r: 8.5, h: 1.0 },
+    ...BUILDING_SITES.map((s) => ({ x: s.x, z: s.z, r: s.r, h: s.h })),
     { x: 0, z: -26, r: 10.0, h: 1.5 },
     { x: 0, z: 8, r: 9.0, h: 0.6 },
   ];
@@ -71,14 +99,11 @@ export class CultivationTerrain {
     this.geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, GRID_N - 1, GRID_N - 1);
     this.geo.rotateX(-Math.PI / 2);
     this.posAttr = this.geo.attributes.position as THREE.BufferAttribute;
-    this.baseHeights = new Float32Array(this.posAttr.count);
 
     for (let i = 0; i < this.posAttr.count; i++) {
       const x = this.posAttr.getX(i);
       const z = this.posAttr.getZ(i);
-      const h = this.computeBaseHeight(x, z);
-      this.baseHeights[i] = h;
-      this.posAttr.setY(i, h);
+      this.posAttr.setY(i, this.computeBaseHeight(x, z));
     }
     this.geo.computeVertexNormals();
 
@@ -175,9 +200,13 @@ export class CultivationTerrain {
     // 北侧主峰（可被一剑断山）
     const hillD = Math.hypot(x - 4, z + 52);
     if (hillD < 26) h += 12 * Math.pow(1 - hillD / 26, 1.7);
-    // 东侧灵溪池塘
+    // 东侧灵溪池塘：a real lake, deep enough that the water plane shows through
     const streamD = Math.hypot(x - 26, z - 12);
-    if (streamD < 14) h -= 2.3 * Math.pow(1 - streamD / 14, 1.5);
+    if (streamD < 22) {
+      const k = 1 - streamD / 22;
+      const mask = k * k * (3 - 2 * k);
+      h = h * (1 - mask) + (WATER_LEVEL - 2.4) * mask;
+    }
 
     for (const p of this.pads) {
       const d = Math.hypot(x - p.x, z - p.z);
@@ -193,13 +222,18 @@ export class CultivationTerrain {
   heightAt(x: number, z: number): number {
     let h = this.computeBaseHeight(x, z);
     for (const c of this.craters) {
-      const d = Math.hypot(x - c.x, z - c.z);
+      const d = c.seg ? distToSegment(x, z, c.seg) : Math.hypot(x - c.x, z - c.z);
       if (d < c.r) {
         const k = 1 - d / c.r;
         h -= c.depth * k * k;
       }
     }
     return h;
+  }
+
+  /** True where the ground lies under the water surface. */
+  isWaterAt(x: number, z: number): boolean {
+    return this.heightAt(x, z) < WATER_LEVEL;
   }
 
   private gridIndex(x: number, z: number): number {
@@ -212,6 +246,35 @@ export class CultivationTerrain {
   digCrater(x: number, z: number, radius: number, depth: number): void {
     this.craters.push({ x, z, r: radius, depth });
     this.rebuildHeights();
+  }
+
+  /**
+   * A trench along a segment. It is one more entry on the crater list, so
+   * `popCratersTo` (rewind) undoes it exactly like a crater.
+   */
+  digRavine(ax: number, az: number, bx: number, bz: number, width: number, depth: number): void {
+    this.craters.push({
+      x: (ax + bx) / 2,
+      z: (az + bz) / 2,
+      r: width,
+      depth,
+      seg: { ax, az, bx, bz },
+    });
+    this.rebuildHeights();
+  }
+
+  /** Fill in every crater or trench that reaches into the radius. */
+  fillCraters(x: number, z: number, radius: number): void {
+    let removed = 0;
+    for (let i = this.craters.length - 1; i >= 0; i--) {
+      const c = this.craters[i];
+      const d = c.seg ? distToSegment(x, z, c.seg) : Math.hypot(x - c.x, z - c.z);
+      if (d < radius + c.r) {
+        this.craters.splice(i, 1);
+        removed++;
+      }
+    }
+    if (removed > 0) this.rebuildHeights();
   }
 
   popCratersTo(count: number): void {
@@ -315,6 +378,7 @@ export class CultivationTerrain {
     this.reach.fill(0);
     this.fuel.set(this.fullFuel);
     this.activeFire.clear();
+    this.fireAcc = 0;
     for (let i = 0; i < GRID_N * GRID_N; i++) {
       this.stateData[i * 4] = 0;
       this.stateData[i * 4 + 1] = 0;

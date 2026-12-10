@@ -1,34 +1,55 @@
-# 青冥问剑 · Small Magic × 赛博机甲少女修仙 3D 手势沙盒
+# 小魔法 · Small Magic（青冥问剑重构版）
 
-> 完全参考 `https://patch.gg/play/blendi/small-magic` 的实景启动与吉卜力金黄时分草原美学：进入即全屏实景花海、风吹树影、远景雪雾青峰、第三人称赛博机甲少女主角与先驱零式机甲，支持 **摄像头 6 式手势御剑**，MIT 开源部署于 `moonai.loan`。
+> 按 [patch.gg/games/blendi/small-magic](https://patch.gg/games/blendi/small-magic) 的真实结构重构：三种玩法、21 条规范法术注册表、Hyperion 首领战、七技能决斗、法术书九槽、auto 画质与单一设置对象。
+> 结构与数值来自对线上包（v2.10.4）的 REA 静态分析，不是猜测。
 
 ---
 
-## ✋ 摄像头手势御剑指南（6 式动作示例图）
+## 三种玩法
 
-点击游戏右上角 **「✋ G 开启手势」** 或直接从门户点击 **「开启手势直接御剑」**，单手置入镜头保持 `0.25s` 即可结印，右下角将实时显示镜像骨骼连线与结印进度条：
+| 模式 | 内容 |
+|---|---|
+| **首领战 Boss fights** | 与「行走的太阳」Hyperion 决一死战：1000 血，十种带预警的招式，越残越快。九个法术在 1–9 键，六段冲刺会回充，Easy / Normal / Hard 三档（他的伤害 ×0.3 / ×0.6 / ×1，你的伤害 ×2.5 / ×1.5 / ×1），每档各存一个最佳时间。另有三张封印卡。 |
+| **决斗 The duel** | 一对一，三局两胜。固定七技能：雷（点按）、火（按住蓄、松手掷）、盾、墙、爆、霜、冲。对手由游戏生成；六套规则可切换（As now / Ring + lightning / Small ring / Fading fire / Lightning / Big blast）。 |
+| **沙盒 The sandbox** | 独自在草原上，十五式法术随意施放：一座主堡、一间小屋、一座风磨、一座旧修道院、一座塔、一片湖、一座可以站上去的山丘，和很多草。 |
 
-| 示例图 | 手势编号 & 名称 | 具体手势动作 | 触发神通效果 |
+## 法术
+
+注册表字段与线上包一一对应（`key / name / colour / pour / sides / says / cast`），中文名为本项目显示层：
+
+| 键 | 法术 | 键 | 法术 |
 |---|---|---|---|
-| ![剑指游龙](./public/gestures/sword-dragon.svg) | **1. ✌️ 剑指 · 游龙御剑** | 食指与中指伸直并拢，无名指、小指收拢 | 300 口飞剑聚成游龙随指尖方位穿刺砖瓦、斩击机甲 |
-| ![握拳剑盾](./public/gestures/shield-fist.svg) | **2. ✊ 握拳 · 玄甲护盾** | 五指紧握成拳，大拇指扣于指节前方 | 飞剑回防结成 360° 光盾，减免 75%+ 先驱机甲炮火与激光伤害 |
-| ![张掌青莲](./public/gestures/lotus-palm.svg) | **3. 🖐️ 张掌 · 青莲剑阵** | 五指自然伸展张开，掌心面向镜头 | 剑阵环绕少女旋转绽放，处于自由待命状态 |
-| ![道印大庚](./public/gestures/dageng-rock.svg) | **4. 🤘 道印 · 大庚金雷阵** | 仅食指与小指竖直伸出，中指无名指内扣 | 主剑暴涨 5.5 倍悬空镇压，落下十层金色辟邪神雷狂劈目标 |
-| ![捏合断山](./public/gestures/cleave-pinch.svg) | **5. 🤏 捏合 · 虚空断山** | 大拇指与食指指尖轻触捏合 | 瞬间斩出空间光刃平面切开高塔，并可劈碎 Boss 星核火球 |
-| ![竖拇指光束](./public/gestures/beam-thumb.svg) | **6. 👍 竖拇指 · 翠绿轨道光束** | 四指紧握蜷曲，仅大拇指向上高高竖起 | 从机械腕甲持续发射高能翠绿轨道激光轰击地面与先驱机甲 |
+| 1 | 千钧天眼 · Gaze | 6 | 光阴因果 · Time |
+| 2 | 九霄雷枪 · Zeus's Spear | 7 | 虚空断山 · Cleave |
+| 3 | 伏魔剑狱 · Shrine | 8 | 聚岳吞日 · Gather |
+| 4 | 终焉天劫 · Doom | 9 | 蚀日天顶 · Zenith |
+| 5 | 扶摇龙卷 · Tornado | | |
 
----
+沙盒法术书共十五式（另有离火符、玄冥霜息、扶摇风、乙木春生、聚岳爆阵、太初奇点）；首领战另有星宿剑阵 Constellation 与朱砂追魂 Vermilion；决斗另有玄甲护盾 Ward 与地脉石柱 Earth。
 
-## 🎮 视角、美学与四大修仙流派
+Tab 打开法术书：点击拿起，右键按住拖到键位上系键，布局会被记住。
 
-- **默认第三人称视角 (`V` 键切换)**：平滑弹簧第三人称（支持地表防穿模 + 冲刺拉远），按 `V` 可循环切换 **第三人称 → 越肩视角 → 第一人称**。
-- **赛博机甲少女主角 (`src/player/mechaMaiden.ts`)**：晶簇棘冠、多股飘逸银发、白银破损风裙摆、暗钛右臂重型机械腕甲 + 能量光剑、悬浮双翼喷口与能量光环。
-- **晴空辉光与先驱零式机甲 (`src/world/sky.ts` / `src/boss/guardian.ts`)**：ACES Filmic 色调映射 + `RoomEnvironment` PBR 环境反射 + `UnrealBloomPass` 辉光 + 飘落白羽；先驱零式巨型机甲配备红眼复眼、可斩落等离火球与「斜向翠绿轨道光束扫射」。
-- **13 门实景神通**：涵盖青冥剑修、神霄雷修、青城符阵（160×160 火漫/冰冻）、太初因果（60Hz 刚体断裂 + 30Hz 光阴倒流复原）。
+## 操作
 
----
+| | 沙盒 | 首领战 | 决斗 |
+|---|---|---|---|
+| 移动 / 视角 | WASD + 鼠标 | 同左 | 同左 |
+| 跳跃 | 空格 | 空格，空中再按一次向上冲刺 | 空格 |
+| 冲刺 / 疾跑 | Shift / 按住 Shift | Shift（六段）/ 按住 Shift | Shift，按住跳跃则向上 |
+| 施法 | 左键，按住蓄力 | 同左 | 左键：点按雷、按住火 |
+| 副键 | 右键 | 右键 | 右键：盾 |
+| 换法术 | 1–9 / 滚轮 | 同左 | — |
+| 其它 | F 墙、Q 爆、E 霜（决斗）；R 复原；Tab 法术书；V 视角；M 静音；P/Esc 菜单 | | |
 
-## 🛠️ 本地运行与部署
+支持手柄：双摇杆、底键跳、右扳机施法、左扳机副键、右肩冲刺、左肩霜、四面键墙/爆/下落、十字键左右选 Shrine 慢/快、Start 菜单、View 法术书。
+
+## 设置与画质
+
+设置保存在一个对象里（`qingming.settings`）：音量、鼠标灵敏度、画质、显示帧率、视角、静音。
+
+画质档位与线上包字段一致：`high`（ratio 1.5、shadow 4096、grass 1…）、`medium`、`low`、`lowest`（不画建筑）。`auto` 会在载入时实测帧时间选档，并把结果记在 `qingming.quality.grade`，下次从那一档起步。
+
+## 本地运行
 
 ```bash
 npm install
@@ -36,11 +57,19 @@ npm run dev     # 本地调试
 npm run build   # TypeScript 严格检查 + Vite 打包至 dist/
 ```
 
-仓库已配置 `.github/workflows/deploy.yml` 与 `public/CNAME`（`moonai.loan`），推送至 GitHub `main` 分支后自动发布 GitHub Pages。
+## 结构
 
----
+```
+src/spells/      registry.ts（21 条规范注册表）、spell.ts（Spell 契约）、各法术实现
+src/modes/       bossMode.ts（Hyperion 会话）、duelMode.ts（决斗规则与对手）
+src/boss/        hyperion.ts（模型 + 十种招式）
+src/world/       terrain.ts（弹坑 / 沟壑 / 水 / 火 / 霜 / 生长）、structures.ts（五座建筑）
+src/physics/     rigid.ts（刚体 + 可断焊点）
+src/ui/          menu / bossUi / spellBook / combatHud / callout
+src/quality.ts   档位表 + auto 判定      src/settings.ts  单一设置对象
+```
 
-## 📄 开源协议与致谢
+## 致谢与协议
 
-- 本项目全部源码以 **MIT License** 开源（[Hollownx/qingming-sandbox](https://github.com/Hollownx/qingming-sandbox)）。
-- 剑阵数学与手势识别思路致谢 MIT 开源项目 [NicoleZ-code/TheSwordArray](https://github.com/NicoleZ-code/TheSwordArray) 与 [Brando-2077/sword-array-3d](https://github.com/Brando-2077/sword-array-3d)。
+- 原版 Small Magic 由 [@blendi](https://patch.gg/@blendi) 与 rehan、pmar、nick 制作；本仓库是按其公开页面与线上包结构做的独立实现，未使用其美术、音频或代码。
+- 本项目源码以 **MIT License** 开源。

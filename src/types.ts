@@ -1,165 +1,125 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
-export type SectId = 'sword' | 'thunder' | 'elements' | 'karma';
-
-export type SwordForm = 'LOTUS' | 'DRAGON' | 'SHIELD' | 'DAGENG' | 'CLEAVE' | 'BEAM';
-
-export type CameraMode = 'third' | 'shoulder' | 'first';
-
-export type BossId = 'pioneer' | 'mahoraga' | 'ashking';
+/**
+ * Canonical spell keys, recovered from the shipped Small Magic bundle
+ * (v2.10.4, `index-8C6ohzHo.js`): the game keeps one registry of
+ * `{key,name,colour,pour,sides,says,cast}` records and every mode indexes into it.
+ * The 15 sandbox spells are the ones the public page lists; the remaining four are
+ * the boss/duel spells (Constellation, Vermilion, Earth, Ward).
+ */
+export type SpellKey =
+  | 'fire'
+  | 'frost'
+  | 'wind'
+  | 'growth'
+  | 'explosion'
+  | 'singularity'
+  | 'tornado'
+  | 'time'
+  | 'cleave'
+  | 'gather'
+  | 'zenith'
+  | 'doom'
+  | 'domain'
+  | 'gaze'
+  | 'smite'
+  | 'constellation'
+  | 'vermilion'
+  | 'earth'
+  | 'ward';
 
 export type GameMode = 'title' | 'sandbox' | 'boss' | 'duel';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
-export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
+export type CameraMode = 'third' | 'shoulder' | 'first';
 
-export type ArtId =
-  | 'sword_dragon'
-  | 'fire_talism'
-  | 'frost_breath'
-  | 'wind_gust'
-  | 'spring_growth'
-  | 'sword_dageng'
-  | 'singularity'
-  | 'wind_tornado'
-  | 'time_karma'
-  | 'cleave_sky'
-  | 'void_purple'
-  | 'nova_within'
-  | 'summon_mahoraga'
-  | 'domain_expand'
-  | 'shrine_cleave'
-  | 'summon_ashking'
-  | 'gather_seal'
-  | 'nadir_drop'
-  | 'doom_edict'
-  | 'gaze_weight'
-  | 'thunder_spear'
-  | 'sword_shield'
-  | 'orbital_beam'
-  | 'thunder_chain';
+/** `lowest` exists in the bundle but is only ever picked by auto, never offered. */
+export type QualityName = 'high' | 'medium' | 'low' | 'lowest';
 
-export interface ArtSpec {
-  id: ArtId;
-  sect: SectId;
+export type QualitySetting = 'auto' | 'high' | 'medium' | 'low';
+
+/** Field-for-field the preset table shipped in the bundle (`Sd`). */
+export interface QualityProfile {
+  name: QualityName;
+  ratio: number;
+  scale: number;
+  samples: number;
+  leaves: number;
+  leafSize: number;
+  leafShadow: number;
+  shadow: number;
+  shadowEvery: number;
+  grass: number;
+  grassWide: number;
+  buildings: number;
+}
+
+export interface SpellSpec {
+  key: SpellKey;
+  /** Canonical English name. */
   name: string;
-  enName: string;
-  color: string;
+  /** 中文名 shown in the UI. */
+  zh: string;
+  colour: string;
+  /** Poured while held (frost, growth) rather than charged and thrown. */
+  pour: boolean;
+  /** Polygon sides of the medallion. */
   sides: number;
-  castHint: string;
-  desc: string;
-  note: string;
-  mode: 'hold' | 'tap' | 'toggle' | 'drag';
+  /** Listed in the sandbox book of spells. */
+  sandbox: boolean;
+  says: string;
+  saysZh: string;
+  cast: string | { keys: string; pad: string };
+  castZh: string | { keys: string; pad: string };
+  /** Shouted on cast. */
   great?: boolean;
 }
 
-export const SECTS: Record<SectId, { name: string; title: string; color: string; summary: string }> = {
-  sword: {
-    name: '青冥剑修',
-    title: '青竹蜂云 · 太虚断界',
-    color: '#34f5a5',
-    summary: '御三百口青竹蜂云剑结游龙、青莲与大庚剑阵，更能斩开空间并展开无量剑域与伏魔剑狱。',
-  },
-  thunder: {
-    name: '神霄雷修',
-    title: '九霄雷枪 · 轨道神罚',
-    color: '#4eb3ff',
-    summary: '凝炼九霄雷枪贯地引爆天雷柱，激发辟邪连锁电弧与翠绿机甲腕炮轨道光束。',
-  },
-  elements: {
-    name: '青城符阵',
-    title: '五行生克 · 聚岳焚天',
-    color: '#ff822e',
-    summary: '离火借风成势、玄冥冻土生热震、乙木春生回春，召唤飓风龙卷与聚岳陨石重压天地。',
-  },
-  karma: {
-    name: '太初因果',
-    title: '光阴静止 · 蚀日禁咒',
-    color: '#ffd670',
-    summary: '时停万物、逆转因果、睁开千钧天眼、化星坠地，或召摩合罗迦与灰烬王座降临人间。',
-  },
-};
-
-export interface SlotLimitState {
-  id: ArtId;
-  cool: number;
-  maxCool: number;
-  charges: number | null;
-  needsOpening: boolean;
-  blocked: boolean;
+/** One persisted settings object, mirroring `small-magic.settings`. */
+export interface Settings {
+  volume: number;
+  mouse: number;
+  quality: QualitySetting;
+  fps: boolean;
+  camera: CameraMode;
+  muted: boolean;
 }
 
-export interface BossFightResult {
-  bossId: BossId;
-  bossName: string;
-  difficulty: Difficulty;
-  victory: boolean;
-  score: number;
-  grade: Grade;
-  bestScore: number;
-  isNewBest: boolean;
-  elapsed: number;
-  damageTaken: number;
-  breaks: number;
-  thermal: number;
-  sunCuts: number;
-  verdictBroken: number;
-  jams: number;
-}
+export type TimeMode = 'run' | 'stop' | 'rewind';
 
-export interface CombatHudState {
+export interface HudState {
   mode: GameMode;
   hp: number;
   maxHp: number;
-  qi: number;
-  maxQi: number;
-  bar: ArtId[];
+  bar: SpellKey[];
   activeSlot: number;
-  activeArt: ArtId;
+  activeSpell: SpellKey;
   charge: number;
-  timeMode: 'run' | 'stop' | 'rewind';
-  swordForm: SwordForm;
+  timeMode: TimeMode;
   cameraMode: CameraMode;
-  isFlying: boolean;
-  altitude: number;
-  openingTimer: number;
-  handsEnabled: boolean;
-  handsState: string;
   fps: number;
+  showFps: boolean;
+  dashes: number;
+  maxDashes: number;
+  dashFill: number;
   bossActive: boolean;
-  bossId: BossId;
   bossName: string;
-  bossEpithet: string;
+  bossKicker: string;
   bossHp: number;
   bossMaxHp: number;
-  bossPosture: number;
-  bossMaxPosture: number;
-  bossPostureState: '' | 'hot' | 'broke';
-  slotLimits: SlotLimitState[];
-  duelPlayerRounds: number;
-  duelRivalRounds: number;
-  duelRivalHp: number;
-  duelRivalMaxHp: number;
+  bossLine: string;
+  /** Seconds left on each slot's cooldown, `null` when ready. */
+  slotCooldowns: (number | null)[];
+  slotBlocked: boolean[];
   duelRound: number;
+  duelYou: number;
+  duelFoe: number;
+  duelFoeHp: number;
+  duelFoeMaxHp: number;
+  /** Seconds left on each duel ability, keyed `bolt|blast|dash|ward|frost|wall`. */
+  duelWaits: Record<string, number>;
 }
-
-export type QualityLevel = 'high' | 'medium' | 'low';
-
-export interface QualityProfile {
-  name: QualityLevel;
-  pixelRatio: number;
-  grassCount: number;
-  shadowSize: number;
-  swordCount: number;
-  particlesScale: number;
-}
-
-export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
-  high: { name: 'high', pixelRatio: 1.5, grassCount: 45000, shadowSize: 2048, swordCount: 300, particlesScale: 1 },
-  medium: { name: 'medium', pixelRatio: 1.0, grassCount: 24000, shadowSize: 1024, swordCount: 200, particlesScale: 0.7 },
-  low: { name: 'low', pixelRatio: 0.85, grassCount: 12000, shadowSize: 512, swordCount: 120, particlesScale: 0.45 },
-};
 
 export interface BlockSpec {
   pos: [number, number, number];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { QualityProfile } from '../types';
 import { HALF_WORLD, WATER_LEVEL, WORLD_SIZE } from './terrain';
 
 const FLOWER_PALETTE = [
@@ -9,57 +10,80 @@ const FLOWER_PALETTE = [
   new THREE.Color('#c084fc'), // violet aster
 ];
 
+/** Blades and blossoms at `grass: 1`; a profile's `grass` thins them. */
+const BASE_BLADES = 60000;
+const BASE_BLOOMS = 1800;
+const MEADOW = 125;
+
+/** Small seeded generator so the meadow is the same meadow every load. */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
- * Sunlit Meadow Grass & 3D Wildflower Cup Blossoms (replaces flat polka-dot circles).
+ * Sunlit meadow grass and 3D wildflower blossoms. The field is always built at
+ * full density; `setQuality` thins the instances and widens the blades.
  */
 export class GrassField {
   readonly mesh: THREE.Mesh;
   private readonly flowers: THREE.InstancedMesh;
-  private uniforms: {
+  private readonly blades: number;
+  private readonly blooms: number;
+  private readonly uniforms: {
     uTime: { value: number };
     uPlayer: { value: THREE.Vector3 };
-    uState: { value: THREE.DataTexture };
+    uState: { value: THREE.Texture };
     uHalf: { value: number };
     uInvSize: { value: number };
+    uWide: { value: number };
   };
 
   constructor(
     scene: THREE.Scene,
-    count: number,
+    profile: QualityProfile,
     heightAt: (x: number, z: number) => number,
-    stateTex: THREE.DataTexture
+    stateTex: THREE.Texture
   ) {
-    const pos = [-0.048, 0, 0, 0.048, 0, 0, -0.032, 0.38, 0, 0.032, 0.38, 0, 0, 0.80, 0];
+    const pos = [-0.048, 0, 0, 0.048, 0, 0, -0.032, 0.38, 0, 0.032, 0.38, 0, 0, 0.8, 0];
     const idx = [0, 1, 2, 1, 3, 2, 2, 3, 4];
 
     const geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
 
-    const offsets = new Float32Array(count * 3);
-    const seeds = new Float32Array(count * 3);
+    const rand = seeded(0x5eed);
+    const offsets = new Float32Array(BASE_BLADES * 3);
+    const seeds = new Float32Array(BASE_BLADES * 3);
     let placed = 0;
     let tries = 0;
-    while (placed < count && tries < count * 4) {
+    while (placed < BASE_BLADES && tries < BASE_BLADES * 4) {
       tries++;
-      const x = (Math.random() - 0.5) * 125;
-      const z = (Math.random() - 0.5) * 125;
+      const x = (rand() - 0.5) * MEADOW;
+      const z = (rand() - 0.5) * MEADOW;
       const y = heightAt(x, z);
       if (y < WATER_LEVEL + 0.15) continue;
       const pathD = Math.abs(x - Math.sin(z * 0.08) * 3.0);
-      const pathW = 1.65 + Math.sin(z * 0.23) * 0.30;
+      const pathW = 1.65 + Math.sin(z * 0.23) * 0.3;
       if (pathD < pathW * 1.05 && z > -30 && z < 28) continue;
       offsets[placed * 3] = x;
       offsets[placed * 3 + 1] = y - 0.02;
       offsets[placed * 3 + 2] = z;
-      seeds[placed * 3] = Math.random() * Math.PI * 2;
-      seeds[placed * 3 + 1] = 0.65 + Math.random() * 0.85;
-      seeds[placed * 3 + 2] = Math.random();
+      seeds[placed * 3] = rand() * Math.PI * 2;
+      seeds[placed * 3 + 1] = 0.65 + rand() * 0.85;
+      seeds[placed * 3 + 2] = rand();
       placed++;
     }
     geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 3));
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 3));
     geo.instanceCount = placed;
+    this.blades = placed;
 
     this.uniforms = {
       uTime: { value: 0 },
@@ -67,6 +91,7 @@ export class GrassField {
       uState: { value: stateTex },
       uHalf: { value: HALF_WORLD },
       uInvSize: { value: 1 / WORLD_SIZE },
+      uWide: { value: 1 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -80,6 +105,7 @@ export class GrassField {
         uniform sampler2D uState;
         uniform float uHalf;
         uniform float uInvSize;
+        uniform float uWide;
         varying float vH;
         varying vec4 vSt;
         varying float vTint;
@@ -94,6 +120,7 @@ export class GrassField {
           float ang = aSeed.x;
           float ca = cos(ang), sa = sin(ang);
           vec3 p = position;
+          p.x *= uWide;
           p.xz = vec2(p.x * ca - p.z * sa, p.x * sa + p.z * ca);
           p.y *= aSeed.y * (1.0 - 0.78 * vSt.r);
 
@@ -134,34 +161,33 @@ export class GrassField {
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
 
-    // 3D Sculpted 5-petal cupped wildflower blossoms (delicate scale, natural sunlit pasture)
-    const fMax = 1800;
+    // 3D sculpted 5-petal cupped wildflower blossoms
     const flowerGeo = new THREE.ConeGeometry(0.09, 0.075, 5, 1, true);
     flowerGeo.rotateX(Math.PI);
     flowerGeo.translate(0, 0.04, 0);
     const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-    this.flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, fMax);
+    this.flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, BASE_BLOOMS);
     this.flowers.frustumCulled = false;
 
     const dummy = new THREE.Object3D();
     let fCount = 0;
     const beds = 64;
-    for (let b = 0; b < beds && fCount < fMax; b++) {
-      const bx = (Math.random() - 0.5) * 78;
-      const bz = -24 + Math.random() * 64;
+    for (let b = 0; b < beds && fCount < BASE_BLOOMS; b++) {
+      const bx = (rand() - 0.5) * 78;
+      const bz = -24 + rand() * 64;
       const col = FLOWER_PALETTE[b % FLOWER_PALETTE.length];
-      const perBed = 18 + Math.floor(Math.random() * 18);
-      for (let k = 0; k < perBed && fCount < fMax; k++) {
-        const x = bx + (Math.random() - 0.5) * 5.8;
-        const z = bz + (Math.random() - 0.5) * 5.8;
+      const perBed = 18 + Math.floor(rand() * 18);
+      for (let k = 0; k < perBed && fCount < BASE_BLOOMS; k++) {
+        const x = bx + (rand() - 0.5) * 5.8;
+        const z = bz + (rand() - 0.5) * 5.8;
         const y = heightAt(x, z);
         if (y < WATER_LEVEL + 0.22) continue;
         const pathD = Math.abs(x - Math.sin(z * 0.08) * 3.0);
         if (pathD < 2.2 && z > -28 && z < 28) continue;
 
-        dummy.position.set(x, y + 0.34 + Math.random() * 0.16, z);
-        dummy.rotation.set((Math.random() - 0.5) * 0.35, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.35);
-        dummy.scale.setScalar(0.68 + Math.random() * 0.5);
+        dummy.position.set(x, y + 0.34 + rand() * 0.16, z);
+        dummy.rotation.set((rand() - 0.5) * 0.35, rand() * Math.PI * 2, (rand() - 0.5) * 0.35);
+        dummy.scale.setScalar(0.68 + rand() * 0.5);
         dummy.updateMatrix();
         this.flowers.setMatrixAt(fCount, dummy.matrix);
         this.flowers.setColorAt(fCount, col);
@@ -169,15 +195,21 @@ export class GrassField {
       }
     }
     this.flowers.count = fCount;
+    this.blooms = fCount;
     this.flowers.instanceMatrix.needsUpdate = true;
     if (this.flowers.instanceColor) this.flowers.instanceColor.needsUpdate = true;
     scene.add(this.flowers);
+
+    this.setQuality(profile);
   }
 
-  setCount(count: number): void {
+  /** Thin the meadow to `profile.grass` and widen the blades to `profile.grassWide`. */
+  setQuality(profile: QualityProfile): void {
+    const density = Math.min(1, Math.max(0, profile.grass));
     const geo = this.mesh.geometry as THREE.InstancedBufferGeometry;
-    const attr = geo.getAttribute('aOffset');
-    if (attr) geo.instanceCount = Math.min(count, attr.count);
+    geo.instanceCount = Math.floor(this.blades * density);
+    this.flowers.count = Math.floor(this.blooms * density);
+    this.uniforms.uWide.value = profile.grassWide;
   }
 
   update(time: number, playerPos: THREE.Vector3): void {

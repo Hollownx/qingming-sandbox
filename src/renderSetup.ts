@@ -5,13 +5,96 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { QualityProfile } from './types';
+import type { GrassField } from './world/grass';
+import type { FoliageWorld } from './world/foliage';
+import type { StructureRenderer } from './world/structures';
 
 export interface RenderRig {
   renderer: THREE.WebGLRenderer;
   composer: EffectComposer;
   bloomPass: UnrealBloomPass;
   camera: THREE.PerspectiveCamera;
-  sunLight: THREE.DirectionalLight;
+}
+
+export interface QualityTargets {
+  renderer: THREE.WebGLRenderer;
+  composer: EffectComposer;
+  grass: GrassField;
+  foliage: FoliageWorld;
+  structures: StructureRenderer;
+  scene: THREE.Scene;
+}
+
+interface RigState {
+  container: HTMLElement;
+  sun: THREE.DirectionalLight;
+}
+
+/** How often the shadow map is redrawn, counted in scene renders. */
+interface ShadowTick {
+  every: number;
+  frame: number;
+}
+
+const rigStates = new WeakMap<THREE.WebGLRenderer, RigState>();
+const shadowTicks = new WeakMap<THREE.Scene, ShadowTick>();
+
+function findShadowLight(scene: THREE.Scene): THREE.DirectionalLight | null {
+  const lights: THREE.DirectionalLight[] = [];
+  scene.traverse((o) => {
+    if ((o as THREE.DirectionalLight).isDirectionalLight === true && o.castShadow) lights.push(o as THREE.DirectionalLight);
+  });
+  return lights[0] ?? null;
+}
+
+/**
+ * Shadows are expensive, so a profile can ask for them every Nth frame. The
+ * renderer only redraws them when told to, and the scene tells it — chained
+ * onto whatever `onBeforeRender` the scene already had.
+ */
+function installShadowTick(scene: THREE.Scene): ShadowTick {
+  const existing = shadowTicks.get(scene);
+  if (existing) return existing;
+
+  const tick: ShadowTick = { every: 1, frame: 0 };
+  const prev = scene.onBeforeRender;
+  scene.onBeforeRender = (...args: Parameters<THREE.Object3D['onBeforeRender']>): void => {
+    prev.apply(scene, args);
+    tick.frame += 1;
+    if (tick.every > 1 && tick.frame % tick.every === 0) args[0].shadowMap.needsUpdate = true;
+  };
+  shadowTicks.set(scene, tick);
+  return tick;
+}
+
+function applyRenderQuality(
+  profile: QualityProfile,
+  renderer: THREE.WebGLRenderer,
+  composer: EffectComposer,
+  sun: THREE.DirectionalLight | null,
+  container: HTMLElement
+): void {
+  const w = container.clientWidth || window.innerWidth;
+  const h = container.clientHeight || window.innerHeight;
+
+  const ratio = Math.min(window.devicePixelRatio || 1, profile.ratio) * profile.scale;
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(w, h);
+  composer.setPixelRatio(ratio);
+  composer.setSize(w, h);
+
+  for (const target of [composer.renderTarget1, composer.renderTarget2]) {
+    if (target.samples !== profile.samples) {
+      target.samples = profile.samples;
+      target.dispose(); // re-allocated with the new sample count on the next frame
+    }
+  }
+
+  if (sun && sun.shadow.mapSize.x !== profile.shadow) {
+    sun.shadow.mapSize.set(profile.shadow, profile.shadow);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
 }
 
 export function createGoldenHourRenderRig(
@@ -22,8 +105,7 @@ export function createGoldenHourRenderRig(
   const w = container.clientWidth || window.innerWidth;
   const h = container.clientHeight || window.innerHeight;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, profile.pixelRatio));
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setSize(w, h);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -45,7 +127,7 @@ export function createGoldenHourRenderRig(
   const sunLight = new THREE.DirectionalLight(0xffe2a8, 1.85);
   sunLight.position.set(-55, 34, -38);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
+  sunLight.shadow.mapSize.set(profile.shadow, profile.shadow);
   sunLight.shadow.camera.near = 5;
   sunLight.shadow.camera.far = 185;
   const d = 58;
@@ -55,11 +137,16 @@ export function createGoldenHourRenderRig(
   sunLight.shadow.camera.bottom = -d;
   scene.add(sunLight);
 
-  const composer = new EffectComposer(renderer);
+  const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: profile.samples });
+  const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.26, 0.25, 1.15);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
+
+  rigStates.set(renderer, { container, sun: sunLight });
+  installShadowTick(scene);
+  applyRenderQuality(profile, renderer, composer, sunLight, container);
 
   window.addEventListener('resize', () => {
     const rw = container.clientWidth || window.innerWidth;
@@ -68,8 +155,24 @@ export function createGoldenHourRenderRig(
     camera.updateProjectionMatrix();
     renderer.setSize(rw, rh);
     composer.setSize(rw, rh);
-    bloomPass.setSize(rw, rh);
   });
 
-  return { renderer, composer, bloomPass, camera, sunLight };
+  return { renderer, composer, bloomPass, camera };
+}
+
+/** Apply a profile to a live scene (called on boot and whenever Settings changes quality). */
+export function applyQualityProfile(profile: QualityProfile, t: QualityTargets): void {
+  const state = rigStates.get(t.renderer);
+  const sun = state?.sun ?? findShadowLight(t.scene);
+  const container = state?.container ?? t.renderer.domElement.parentElement ?? document.body;
+  applyRenderQuality(profile, t.renderer, t.composer, sun, container);
+
+  const tick = installShadowTick(t.scene);
+  tick.every = Math.max(1, Math.round(profile.shadowEvery));
+  t.renderer.shadowMap.autoUpdate = tick.every <= 1;
+  t.renderer.shadowMap.needsUpdate = true;
+
+  t.grass.setQuality(profile);
+  t.foliage.setQuality(profile);
+  t.structures.setVisible(profile.buildings > 0);
 }

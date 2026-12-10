@@ -9,6 +9,7 @@ export class SoundSynth {
   private masterGain: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   muted = false;
+  volume = 1;
 
   wake(): void {
     if (this.ctx) {
@@ -19,7 +20,7 @@ export class SoundSynth {
     if (!AC) return;
     const ctx = new AC({ sampleRate: 48000 });
     const master = ctx.createGain();
-    master.gain.value = this.muted ? 0 : 0.48;
+    master.gain.value = this.muted ? 0 : 0.48 * this.volume;
 
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -8;
@@ -38,11 +39,24 @@ export class SoundSynth {
     this.noiseBuf = buf;
   }
 
-  toggleMute(): boolean {
-    this.muted = !this.muted;
+  private applyGain(): void {
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.48, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.48 * this.volume, this.ctx.currentTime, 0.03);
     }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.applyGain();
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.min(1, Math.max(0, volume));
+    this.applyGain();
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted);
     return this.muted;
   }
 

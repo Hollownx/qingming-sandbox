@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { WATER_LEVEL } from './terrain';
+import type { QualityProfile } from '../types';
+import { BUILDING_SITES, WATER_LEVEL } from './terrain';
 
 /** Build organic ruffled foliage tuft (banishes smooth sphere balls!) */
 function buildLeafTuftGeo(radius: number, seed: number): THREE.BufferGeometry {
@@ -18,18 +19,34 @@ function buildLeafTuftGeo(radius: number, seed: number): THREE.BufferGeometry {
   return geo;
 }
 
+interface Leaf {
+  mesh: THREE.Mesh;
+  /** Scale at `leafSize: 1`. */
+  base: THREE.Vector3;
+  /** 0..1, spread evenly so `leaves` thins every canopy alike. */
+  rank: number;
+}
+
+/** True when a tree would stand on one of the five buildings' pads. */
+function onBuilding(x: number, z: number): boolean {
+  for (const s of BUILDING_SITES) {
+    if (Math.hypot(x - s.x, z - s.z) < s.r + 2.5) return true;
+  }
+  return false;
+}
+
 /**
- * Painterly Ghibli × Xianxia Courtyard Foliage:
- * - Gnarled branching trunks + faceted sunlit leaf-tuft canopies (zero smooth spheres!)
- * - Ancient Spirit Oaks (jade-chartreuse), Spirit Peach/Sakura Blossoms (rose-cream),
- *   Tiered Cloud Pines, Mossy Boulders, and 8 Warm Glowing Stone Lanterns along the path.
+ * Painterly courtyard foliage: gnarled branching trunks with faceted sunlit
+ * leaf tufts, blossoms, tiered cloud pines, mossy boulders and stone lanterns.
+ * Every leaf tuft is built; `setQuality` thins, resizes and un-shadows them.
  */
 export class FoliageWorld {
   readonly group = new THREE.Group();
   private readonly canopyUniforms = { uTime: { value: 0 } };
   private readonly tufts: THREE.BufferGeometry[];
+  private readonly leaves: Leaf[] = [];
 
-  constructor(scene: THREE.Scene, heightAt: (x: number, z: number) => number) {
+  constructor(scene: THREE.Scene, profile: QualityProfile, heightAt: (x: number, z: number) => number) {
     this.tufts = [0, 1.3, 2.7, 4.1].map((s) => buildLeafTuftGeo(1.0, s));
 
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x543828, roughness: 0.92, metalness: 0.02 });
@@ -40,40 +57,40 @@ export class FoliageWorld {
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6b7780, roughness: 0.88, metalness: 0.05 });
     const lanternGlow = new THREE.MeshStandardMaterial({ color: 0xffedd5, emissive: 0xffa62b, emissiveIntensity: 1.55 });
 
-    // 1. Spirit Oaks along meadow hills (spaced cleanly away from main center camera axis)
+    // 1. Spirit oaks along the meadow hills, clear of the central sightline
     const oakSpots: [number, number, number][] = [
       [-10.5, 11.5, 1.28], [11.5, 15.0, 1.1], [-18.0, 1.5, 1.2], [17.5, -1.0, 1.22],
-      [-13.5, -17.0, 1.14], [14.5, -18.5, 1.15], [-26.0, 14.0, 1.25], [27.0, 7.0, 1.18],
-      [-28.0, -24.0, 1.32], [29.0, -26.0, 1.26], [-37.0, -6.0, 1.28], [38.0, -14.0, 1.20],
+      [-13.5, -17.0, 1.14], [14.5, -18.5, 1.15], [-30.0, 20.0, 1.25], [27.0, 7.0, 1.18],
+      [-36.0, -8.0, 1.28], [29.0, -26.0, 1.26], [-40.0, 6.0, 1.3], [38.0, -14.0, 1.2],
     ];
     for (let i = 0; i < oakSpots.length; i++) {
       const [x, z, sc] = oakSpots[i];
       const y = heightAt(x, z);
-      if (y >= WATER_LEVEL + 0.25) this.addBranchingTree(x, y, z, sc, barkMat, oakLeafMat, i);
+      if (y >= WATER_LEVEL + 0.25 && !onBuilding(x, z)) this.addBranchingTree(x, y, z, sc, barkMat, oakLeafMat, i);
     }
 
-    // 2. Spirit Peach / Sakura Blossom Trees framing courtyard & pond
+    // 2. Spirit peach / sakura blossoms framing the courtyard and the pond
     const blossomSpots: [number, number, number][] = [
       [-6.8, 17.5, 1.05], [7.8, 7.5, 1.12], [-9.2, -5.5, 1.18], [9.8, -11.5, 1.08],
-      [-21.0, 9.0, 1.1], [21.5, 16.5, 1.15], [-16.0, -29.0, 1.2], [16.5, -30.5, 1.18],
+      [-26.0, 2.0, 1.1], [21.5, 16.5, 1.15], [-16.0, -29.0, 1.2], [16.5, -30.5, 1.18],
     ];
     for (let i = 0; i < blossomSpots.length; i++) {
       const [x, z, sc] = blossomSpots[i];
       const y = heightAt(x, z);
-      if (y >= WATER_LEVEL + 0.25) this.addBranchingTree(x, y, z, sc, sakuraBarkMat, blossomMat, i + 7);
+      if (y >= WATER_LEVEL + 0.25 && !onBuilding(x, z)) this.addBranchingTree(x, y, z, sc, sakuraBarkMat, blossomMat, i + 7);
     }
 
-    // 3. Tiered Cloud Pines framing outer ridges
+    // 3. Tiered cloud pines on the outer ridges
     const pineSpots: [number, number, number][] = [
-      [-32, -32, 1.2], [-22, -40, 1.35], [-10, -42, 1.15], [9, -43, 1.25], [22, -39, 1.3], [33, -34, 1.2],
-      [-40, -18, 1.3], [41, -20, 1.25], [-38, 22, 1.1], [38, 24, 1.15],
+      [-20, -44, 1.35], [-10, -44, 1.15], [9, -45, 1.25], [22, -41, 1.3], [33, -34, 1.2],
+      [-44, -18, 1.3], [43, -20, 1.25], [-42, 24, 1.1], [40, 26, 1.15], [-20, -40, 1.2],
     ];
     for (const [x, z, sc] of pineSpots) {
       const y = heightAt(x, z);
-      if (y >= WATER_LEVEL + 0.25) this.addLayeredPine(x, y, z, sc, barkMat, pineLeafMat);
+      if (y >= WATER_LEVEL + 0.25 && !onBuilding(x, z)) this.addLayeredPine(x, y, z, sc, barkMat, pineLeafMat);
     }
 
-    // 4. Warm Glowing Xianxia Stone Lanterns lining the footpath (z = 16 -> -16)
+    // 4. Warm glowing stone lanterns lining the footpath (z = 16 -> -16)
     for (let i = 0; i < 8; i++) {
       const z = 16 - i * 4.6;
       const side = i % 2 === 0 ? -1 : 1;
@@ -82,7 +99,7 @@ export class FoliageWorld {
       if (y >= WATER_LEVEL + 0.2) this.addStoneLantern(x, y, z, stoneMat, lanternGlow);
     }
 
-    // 5. Mossy trailside boulders (clear of player center sightline)
+    // 5. Mossy trailside boulders
     for (const [bx, bz, bs] of [[6.2, 1.5, 1.0], [-6.8, -8.5, 0.95], [11.5, -13.0, 1.25], [-13.0, 19.0, 1.3]]) {
       const by = heightAt(bx, bz);
       const rock = new THREE.Mesh(this.tufts[1], stoneMat);
@@ -93,7 +110,29 @@ export class FoliageWorld {
       rock.receiveShadow = true;
       this.group.add(rock);
     }
+
     scene.add(this.group);
+    this.setQuality(profile);
+  }
+
+  /** Thin the canopies to `profile.leaves`, grow them by `leafSize`, shade by `leafShadow`. */
+  setQuality(profile: QualityProfile): void {
+    const density = Math.min(1, Math.max(0, profile.leaves));
+    const castShadow = profile.leafShadow > 0;
+    for (const leaf of this.leaves) {
+      leaf.mesh.visible = leaf.rank < density;
+      leaf.mesh.scale.copy(leaf.base).multiplyScalar(profile.leafSize);
+      leaf.mesh.castShadow = castShadow;
+    }
+  }
+
+  update(elapsed: number): void {
+    this.canopyUniforms.uTime.value = elapsed;
+  }
+
+  private addLeaf(mesh: THREE.Mesh): void {
+    const rank = (this.leaves.length * 0.6180339887) % 1;
+    this.leaves.push({ mesh, base: mesh.scale.clone(), rank });
   }
 
   private makeFoliageMat(midHex: number, sunHex: number, shadeHex: number, windAmp: number): THREE.MeshStandardMaterial {
@@ -150,6 +189,7 @@ export class FoliageWorld {
       canopy.castShadow = true;
       canopy.receiveShadow = true;
       g.add(limb, canopy);
+      this.addLeaf(canopy);
     }
     this.group.add(g);
   }
@@ -167,6 +207,7 @@ export class FoliageWorld {
       puff.position.set(ox * sc, oy * sc, oz * sc);
       puff.castShadow = true;
       g.add(puff);
+      this.addLeaf(puff);
     }
     this.group.add(g);
   }
@@ -183,9 +224,5 @@ export class FoliageWorld {
     cap.rotation.y = Math.PI * 0.25;
     g.add(post, box, cap);
     this.group.add(g);
-  }
-
-  update(elapsed: number): void {
-    this.canopyUniforms.uTime.value = elapsed;
   }
 }

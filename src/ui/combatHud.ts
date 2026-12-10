@@ -1,288 +1,356 @@
-import * as THREE from 'three';
-import type { ArtId, CombatHudState } from '../types';
-import { ARTS_MAP, artSigilSvg } from '../arts/spellBank';
-import { feelBus } from '../feel/bus';
+import type { CameraMode, HudState, SpellKey } from '../types';
+import { BAR_SLOTS, SPELL_MAP, spellSigilSvg } from '../spells/registry';
 
 /**
- * Combat HUD following Small Magic: Eclipse's Screen Contract (original MIT code):
- * - Top center: Boss HP Band (with delayed ghost damage frozen in Time Stop) + Posture Bar + Spoken Line
- * - Bottom left: Hairline Life/Qi, Sword Flight Altitude (Sandbox only), Opening window badge, Duel scoreboard
- * - Bottom right: 9-Slot Spell Hand with procedural SVG medallions, cooldown & opening locks
- * - Overlays: Crimson Peril Diamond, Entrance Title Card, Letterbox, Great Spell Cry & HUD Hush
+ * Everything on the screen that is not the world: the nine-slot hand with its
+ * cooldowns, the charge ring under the crosshair, the time badge, the dash
+ * pips, the boss band and the duel scoreboard. It renders the `HudState` it is
+ * handed and reads nothing else.
  */
+
+const ABILITIES: { key: string; zh: string; en: string }[] = [
+  { key: 'bolt', zh: '雷', en: 'Bolt' },
+  { key: 'blast', zh: '爆', en: 'Blast' },
+  { key: 'dash', zh: '冲', en: 'Dash' },
+  { key: 'ward', zh: '盾', en: 'Ward' },
+  { key: 'frost', zh: '霜', en: 'Frost' },
+  { key: 'wall', zh: '墙', en: 'Wall' },
+];
+
+const VIEW_LABEL: Record<CameraMode, string> = {
+  third: '第三人称 <i>Third person</i>',
+  shoulder: '越肩 <i>Over the shoulder</i>',
+  first: '第一人称 <i>First person</i>',
+};
+
+const TIME_LABEL = {
+  run: '',
+  stop: '时间静止 <i>Time stopped</i>',
+  rewind: '倒卷光阴 <i>Winding back</i>',
+} as const;
+
+function query(root: HTMLElement, selector: string): HTMLElement {
+  return root.querySelector(selector) as HTMLElement;
+}
+
 export class CombatHud {
-  readonly root: HTMLElement;
-  private bossBandEl: HTMLElement;
-  private bossNameEl: HTMLElement;
-  private bossEpEl: HTMLElement;
-  private bossHpFill: HTMLElement;
-  private bossGhostFill: HTMLElement;
-  private bossPostFill: HTMLElement;
-  private bossSayEl: HTMLElement;
+  private readonly el: HTMLElement;
+  private readonly aim: HTMLElement;
+  private readonly ring: SVGCircleElement;
+  private readonly timeBadge: HTMLElement;
+  private readonly viewNote: HTMLElement;
+  private readonly dashEl: HTMLElement;
+  private readonly lifeFill: HTMLElement;
+  private readonly lifeGhost: HTMLElement;
+  private readonly lifeNum: HTMLElement;
+  private readonly bossEl: HTMLElement;
+  private readonly bossName: HTMLElement;
+  private readonly bossKick: HTMLElement;
+  private readonly bossFill: HTMLElement;
+  private readonly bossGhost: HTMLElement;
+  private readonly said: HTMLElement;
+  private readonly duelEl: HTMLElement;
+  private readonly duelRound: HTMLElement;
+  private readonly duelYou: HTMLElement;
+  private readonly duelFoe: HTMLElement;
+  private readonly duelFoeFill: HTMLElement;
+  private readonly abilityEls: HTMLElement[] = [];
+  private readonly handEl: HTMLElement;
+  private readonly caption: HTMLElement;
+  private readonly fpsEl: HTMLElement;
+  private readonly cardEl: HTMLElement;
+  private readonly cardKick: HTMLElement;
+  private readonly cardName: HTMLElement;
+  private readonly cardLine: HTMLElement;
 
-  private lifeFill: HTMLElement;
-  private qiFill: HTMLElement;
-  private flightBadge: HTMLElement;
-  private openingBadge: HTMLElement;
-  private duelBoard: HTMLElement;
-  private duelScoreEl: HTMLElement;
-  private duelRivalFill: HTMLElement;
-  private timeBadge: HTMLElement;
-
-  private handEl: HTMLElement;
-  private captionEl: HTMLElement;
-  private perilEl: HTMLElement;
-  private cardEl: HTMLElement;
-  private cryEl: HTMLElement;
-  private letterTop: HTMLElement;
-  private letterBot: HTMLElement;
-
-  private ghostFrac = 1;
-  private ghostHold = 0;
-  private lastHpFrac = 1;
+  private barSig = '';
+  private slots: HTMLElement[] = [];
+  private slotCds: HTMLElement[] = [];
+  private cdMax: number[] = [];
+  private dashPips: HTMLElement[] = [];
+  private lastCamera: CameraMode | null = null;
+  private lastMode = '';
+  private lifeGhostV = 1;
+  private lifeHold = 0;
+  private bossGhostV = 1;
+  private bossHold = 0;
+  private readonly memo = new Map<string, string>();
   private cardTimer = 0;
   private sayTimer = 0;
-  private cryTimer = 0;
-  private perilTarget: { pos: THREE.Vector3; eta: number } | null = null;
-  private lastBarSig = '';
-  private unsubs: (() => void)[] = [];
+  private sayText = '';
+  private viewTimer = 0;
 
-  constructor(host: HTMLElement, private onSelectSlot: (slotIdx: number) => void) {
-    this.root = document.createElement('div');
-    this.root.id = 'combat-hud';
-    this.root.hidden = true;
-    this.root.innerHTML = `
-      <div class="lb-bar lb-top" id="lb-top" hidden></div>
-      <div class="lb-bar lb-bot" id="lb-bot" hidden></div>
-
-      <div id="boss-band" hidden>
-        <div class="bb-head">
-          <span class="bb-name" id="bb-name">先驱零式</span>
-          <span class="bb-ep" id="bb-ep">巡航</span>
+  constructor(root: HTMLElement, onSelectSlot: (slot: number) => void) {
+    this.el = document.createElement('div');
+    this.el.className = 'hud';
+    this.el.innerHTML = `
+      <div class="aim">
+        <span class="dot"></span>
+        <svg class="ring" viewBox="-26 -26 52 52">
+          <circle class="track" r="20"/>
+          <circle class="arc" r="20" pathLength="1" transform="rotate(-90)"/>
+        </svg>
+      </div>
+      <div class="badge time"></div>
+      <div class="view-note"></div>
+      <div class="dashes"></div>
+      <div class="life">
+        <div class="bar"><i class="ghost"></i><i class="fill"></i></div>
+        <span class="num"></span>
+      </div>
+      <div class="boss">
+        <div class="band">
+          <div class="kick"></div>
+          <div class="name"></div>
+          <div class="hp"><i class="ghost"></i><i class="fill"></i></div>
         </div>
-        <div class="bb-hp-track">
-          <div class="bb-ghost" id="bb-ghost"></div>
-          <div class="bb-hp" id="bb-hp"></div>
+        <div class="said"></div>
+      </div>
+      <div class="duel">
+        <div class="score">
+          <span class="you"></span>
+          <b class="round"></b>
+          <span class="foe"></span>
         </div>
-        <div class="bb-post-track"><div class="bb-post" id="bb-post"></div></div>
-        <div class="bb-say" id="bb-say" hidden></div>
+        <div class="foe-life"><i></i></div>
+        <div class="abilities">${ABILITIES.map(
+          (a) => `<div class="ab" data-k="${a.key}"><b>${a.zh}</b><i>${a.en}</i><span></span></div>`,
+        ).join('')}</div>
       </div>
-
-      <div id="player-cluster">
-        <div class="pc-row" id="pc-flight" hidden>御剑海拔 <b>0m</b></div>
-        <div class="pc-row pc-open" id="pc-open" hidden>破防窗口 <b>8.0s</b></div>
-        <div class="pc-row pc-time" id="pc-time" hidden>光阴静止</div>
-        <div class="pc-duel" id="pc-duel" hidden>
-          <span id="duel-score">我方 0 : 0 剑傀</span>
-          <div class="pc-bar"><div class="pc-fill rival" id="duel-rival-hp"></div></div>
-        </div>
-        <div class="pc-bar"><div class="pc-fill hp" id="pc-hp"></div></div>
-        <div class="pc-bar thin"><div class="pc-fill qi" id="pc-qi"></div></div>
+      <div class="hand-wrap">
+        <div class="caption"></div>
+        <div class="hand"></div>
       </div>
+      <div class="fps"></div>
+      <div class="card"><div class="kick"></div><h2></h2><p></p></div>
+      <div class="letter top"></div>
+      <div class="letter bot"></div>`;
+    root.appendChild(this.el);
 
-      <div id="crosshair"><div class="ch-dot"></div></div>
+    this.aim = query(this.el, '.aim');
+    this.ring = this.el.querySelector('.ring .arc') as SVGCircleElement;
+    this.timeBadge = query(this.el, '.badge.time');
+    this.viewNote = query(this.el, '.view-note');
+    this.dashEl = query(this.el, '.dashes');
+    this.lifeFill = query(this.el, '.life .fill');
+    this.lifeGhost = query(this.el, '.life .ghost');
+    this.lifeNum = query(this.el, '.life .num');
+    this.bossEl = query(this.el, '.boss');
+    this.bossName = query(this.el, '.boss .name');
+    this.bossKick = query(this.el, '.boss .kick');
+    this.bossFill = query(this.el, '.boss .hp .fill');
+    this.bossGhost = query(this.el, '.boss .hp .ghost');
+    this.said = query(this.el, '.said');
+    this.duelEl = query(this.el, '.duel');
+    this.duelRound = query(this.el, '.duel .round');
+    this.duelYou = query(this.el, '.duel .you');
+    this.duelFoe = query(this.el, '.duel .foe');
+    this.duelFoeFill = query(this.el, '.duel .foe-life i');
+    this.handEl = query(this.el, '.hand');
+    this.caption = query(this.el, '.caption');
+    this.fpsEl = query(this.el, '.fps');
+    this.cardEl = query(this.el, '.card');
+    this.cardKick = query(this.el, '.card .kick');
+    this.cardName = query(this.el, '.card h2');
+    this.cardLine = query(this.el, '.card p');
+    this.abilityEls = Array.from(this.el.querySelectorAll<HTMLElement>('.ab'));
 
-      <div id="spell-hand-wrap">
-        <div id="art-caption">游龙御剑 · 左键齐射</div>
-        <div id="spell-hand"></div>
-      </div>
-
-      <div id="peril-mark" hidden><span>危</span></div>
-
-      <div id="boss-card" hidden>
-        <div class="bc-sub" id="bc-sub"></div>
-        <h2 id="bc-name"></h2>
-        <p id="bc-line"></p>
-      </div>
-
-      <div id="great-cry" hidden></div>
-    `;
-    host.appendChild(this.root);
-
-    this.bossBandEl = this.root.querySelector('#boss-band')!;
-    this.bossNameEl = this.root.querySelector('#bb-name')!;
-    this.bossEpEl = this.root.querySelector('#bb-ep')!;
-    this.bossHpFill = this.root.querySelector('#bb-hp')!;
-    this.bossGhostFill = this.root.querySelector('#bb-ghost')!;
-    this.bossPostFill = this.root.querySelector('#bb-post')!;
-    this.bossSayEl = this.root.querySelector('#bb-say')!;
-    this.lifeFill = this.root.querySelector('#pc-hp')!;
-    this.qiFill = this.root.querySelector('#pc-qi')!;
-    this.flightBadge = this.root.querySelector('#pc-flight')!;
-    this.openingBadge = this.root.querySelector('#pc-open')!;
-    this.timeBadge = this.root.querySelector('#pc-time')!;
-    this.duelBoard = this.root.querySelector('#pc-duel')!;
-    this.duelScoreEl = this.root.querySelector('#duel-score')!;
-    this.duelRivalFill = this.root.querySelector('#duel-rival-hp')!;
-    this.handEl = this.root.querySelector('#spell-hand')!;
-    this.captionEl = this.root.querySelector('#art-caption')!;
-    this.perilEl = this.root.querySelector('#peril-mark')!;
-    this.cardEl = this.root.querySelector('#boss-card')!;
-    this.cryEl = this.root.querySelector('#great-cry')!;
-    this.letterTop = this.root.querySelector('#lb-top')!;
-    this.letterBot = this.root.querySelector('#lb-bot')!;
-
-    this.unsubs.push(
-      feelBus.on('boss:card', (c) => {
-        this.root.querySelector('#bc-sub')!.textContent = c.epithet;
-        this.root.querySelector('#bc-name')!.textContent = c.name;
-        this.root.querySelector('#bc-line')!.textContent = c.line;
-        this.cardEl.hidden = false;
-        this.letterTop.hidden = false;
-        this.letterBot.hidden = false;
-        this.cardTimer = 3.2;
-      }),
-      feelBus.on('boss:say', (s) => {
-        this.bossSayEl.textContent = s.text;
-        this.bossSayEl.style.color = s.color ?? '#f8e6b8';
-        this.bossSayEl.hidden = false;
-        this.sayTimer = 3.8;
-      }),
-      feelBus.on('peril', (p) => {
-        this.perilTarget = p;
-        this.perilEl.hidden = !p;
-      })
-    );
-  }
-
-  showCry(text: string, color: string): void {
-    this.cryEl.textContent = text;
-    this.cryEl.style.color = color;
-    this.cryEl.hidden = false;
-    this.cryTimer = 2.2;
-  }
-
-  private rebuildHand(bar: ArtId[]): void {
-    const sig = bar.join(',');
-    if (sig === this.lastBarSig) return;
-    this.lastBarSig = sig;
-    this.handEl.innerHTML = '';
-    bar.forEach((id, idx) => {
-      const art = ARTS_MAP[id];
-      const btn = document.createElement('button');
-      btn.className = 'sh-slot';
-      btn.dataset.slot = String(idx);
-      btn.innerHTML = `
-        <span class="sh-k">${idx + 1}</span>
-        ${artSigilSvg(art, 28)}
-        <span class="sh-cd" hidden></span>
-        <span class="sh-chg" hidden></span>
-      `;
-      btn.onclick = () => this.onSelectSlot(idx);
-      this.handEl.appendChild(btn);
+    this.handEl.addEventListener('click', (e) => {
+      const slot = (e.target as HTMLElement).closest<HTMLElement>('.slot');
+      if (slot) onSelectSlot(Number(slot.dataset.s));
     });
   }
 
-  update(dt: number, s: CombatHudState, hushed: boolean, camera: THREE.PerspectiveCamera): void {
-    const visible = s.mode !== 'title';
-    this.root.hidden = !visible;
-    if (!visible) return;
+  /** The card a fight opens with: his name, what he is, and a line if there is one. */
+  showBossCard(name: string, kicker: string, line: string): void {
+    this.cardName.textContent = name;
+    this.cardKick.textContent = kicker;
+    this.cardLine.textContent = line;
+    this.cardLine.hidden = line.length === 0;
+    this.cardEl.classList.add('on');
+    this.el.classList.add('carded');
+    this.cardTimer = 3.6;
+  }
 
-    this.root.classList.toggle('is-hushed', hushed && this.cardTimer <= 0);
+  /** What the boss says, over his band. */
+  say(text: string, colour = '#f1d9a4'): void {
+    this.sayText = text;
+    this.sayTimer = 3.4;
+    this.memo.set('said', text);
+    this.said.textContent = text;
+    this.said.style.setProperty('--c', colour);
+  }
+
+  /** The HUD is handed the same values frame after frame: write only what changed. */
+  private html(key: string, el: HTMLElement, value: string): void {
+    if (this.memo.get(key) === value) return;
+    this.memo.set(key, value);
+    el.innerHTML = value;
+  }
+
+  private txt(key: string, el: HTMLElement, value: string): void {
+    if (this.memo.get(key) === value) return;
+    this.memo.set(key, value);
+    el.textContent = value;
+  }
+
+  update(dt: number, s: HudState): void {
+    if (s.mode !== this.lastMode) {
+      this.lastMode = s.mode;
+      this.el.dataset.mode = s.mode;
+    }
+    this.el.hidden = s.mode === 'title';
 
     if (this.cardTimer > 0) {
       this.cardTimer -= dt;
       if (this.cardTimer <= 0) {
-        this.cardEl.hidden = true;
-        this.letterTop.hidden = true;
-        this.letterBot.hidden = true;
+        this.cardEl.classList.remove('on');
+        this.el.classList.remove('carded');
       }
     }
-    if (this.sayTimer > 0) {
-      this.sayTimer -= dt;
-      if (this.sayTimer <= 0) this.bossSayEl.hidden = true;
+    if (this.viewTimer > 0) {
+      this.viewTimer -= dt;
+      if (this.viewTimer <= 0) this.viewNote.classList.remove('on');
     }
-    if (this.cryTimer > 0) {
-      this.cryTimer -= dt;
-      if (this.cryTimer <= 0) this.cryEl.hidden = true;
+    if (this.sayTimer > 0) this.sayTimer -= dt;
+    if (s.mode === 'title') return;
+
+    this.renderHand(s);
+    this.renderAim(s);
+    this.renderDashes(s);
+    this.renderLife(dt, s);
+    this.renderBoss(dt, s);
+    this.renderDuel(s);
+
+    if (s.cameraMode !== this.lastCamera) {
+      this.lastCamera = s.cameraMode;
+      this.html('view', this.viewNote, VIEW_LABEL[s.cameraMode]);
+      this.viewNote.classList.add('on');
+      this.viewTimer = 1.8;
     }
 
-    // Player stats
-    this.lifeFill.style.width = `${Math.max(0, Math.min(100, (s.hp / s.maxHp) * 100)).toFixed(1)}%`;
-    this.qiFill.style.width = `${Math.max(0, Math.min(100, (s.qi / s.maxQi) * 100)).toFixed(1)}%`;
-    this.flightBadge.hidden = !s.isFlying || s.mode !== 'sandbox';
-    if (!this.flightBadge.hidden) {
-      this.flightBadge.querySelector('b')!.textContent = `${s.altitude.toFixed(1)}m`;
-    }
-    this.openingBadge.hidden = s.openingTimer <= 0;
-    if (!this.openingBadge.hidden) {
-      this.openingBadge.querySelector('b')!.textContent = `${s.openingTimer.toFixed(1)}s`;
-    }
-    this.timeBadge.hidden = s.timeMode === 'run';
-    this.timeBadge.textContent = s.timeMode === 'stop' ? '⏳ 光阴静止 · 冷却冻结' : '⏪ 光阴倒流';
+    this.fpsEl.hidden = !s.showFps;
+    if (s.showFps) this.txt('fps', this.fpsEl, `${Math.round(s.fps)} fps`);
+  }
 
-    // Duel cluster
-    this.duelBoard.hidden = s.mode !== 'duel';
-    if (s.mode === 'duel') {
-      this.duelScoreEl.textContent = `R${s.duelRound} · 我方 ${s.duelPlayerRounds} : ${s.duelRivalRounds} 剑傀`;
-      this.duelRivalFill.style.width = `${Math.max(0, (s.duelRivalHp / s.duelRivalMaxHp) * 100).toFixed(1)}%`;
+  private renderHand(s: HudState): void {
+    const sig = s.bar.join(',');
+    if (sig !== this.barSig) {
+      this.barSig = sig;
+      this.handEl.innerHTML = s.bar
+        .slice(0, BAR_SLOTS)
+        .map((key: SpellKey, i: number) => {
+          const spell = SPELL_MAP[key];
+          return (
+            `<button class="slot" data-s="${i}" style="--c:${spell.colour}">` +
+            `${spellSigilSvg(spell, 40)}<span class="n">${i + 1}</span><b class="cd"></b></button>`
+          );
+        })
+        .join('');
+      this.slots = Array.from(this.handEl.querySelectorAll<HTMLElement>('.slot'));
+      this.slotCds = Array.from(this.handEl.querySelectorAll<HTMLElement>('.cd'));
+      this.cdMax = this.slots.map(() => 0);
+      this.memo.clear();
     }
-
-    // Boss band + ghost bar (frozen during time stop)
-    this.bossBandEl.hidden = !s.bossActive;
-    if (s.bossActive) {
-      this.bossNameEl.textContent = s.bossName;
-      this.bossEpEl.textContent = s.bossEpithet;
-      const hpFrac = Math.max(0, Math.min(1, s.bossHp / Math.max(1, s.bossMaxHp)));
-      if (hpFrac < this.lastHpFrac - 0.004) this.ghostHold = 0.45;
-      else if (hpFrac > this.lastHpFrac) this.ghostFrac = hpFrac;
-      this.lastHpFrac = hpFrac;
-
-      if (s.timeMode === 'run') {
-        if (this.ghostHold > 0) this.ghostHold -= dt;
-        else this.ghostFrac += (hpFrac - this.ghostFrac) * Math.min(1, dt * 4.5);
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      slot.classList.toggle('on', i === s.activeSlot);
+      slot.classList.toggle('blocked', s.slotBlocked[i] === true);
+      const cd = s.slotCooldowns[i] ?? null;
+      if (cd === null || cd <= 0) {
+        this.cdMax[i] = 0;
+        slot.classList.remove('wait');
+        slot.style.removeProperty('--p');
+        this.txt(`cd${i}`, this.slotCds[i], '');
+        continue;
       }
-
-      this.bossHpFill.style.width = `${(hpFrac * 100).toFixed(2)}%`;
-      this.bossGhostFill.style.width = `${(Math.max(hpFrac, this.ghostFrac) * 100).toFixed(2)}%`;
-      const postPct = ((s.bossMaxPosture - s.bossPosture) / Math.max(1, s.bossMaxPosture)) * 100;
-      this.bossPostFill.style.width = `${Math.max(0, Math.min(100, postPct)).toFixed(1)}%`;
-      this.bossBandEl.dataset.posture = s.bossPostureState;
+      if (cd > this.cdMax[i]) this.cdMax[i] = cd;
+      slot.classList.add('wait');
+      slot.style.setProperty('--p', (cd / this.cdMax[i]).toFixed(3));
+      this.txt(`cd${i}`, this.slotCds[i], cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1));
     }
-
-    // 9-slot spell hand
-    this.rebuildHand(s.bar);
-    const activeSpec = ARTS_MAP[s.activeArt];
-    this.captionEl.textContent = `${activeSpec.name} · ${activeSpec.castHint}`;
-    const slotBtns = this.handEl.querySelectorAll<HTMLButtonElement>('.sh-slot');
-    slotBtns.forEach((btn, idx) => {
-      const lim = s.slotLimits[idx];
-      btn.classList.toggle('is-active', idx === s.activeSlot);
-      btn.classList.toggle('is-blocked', !!lim?.blocked);
-      const cdEl = btn.querySelector<HTMLElement>('.sh-cd')!;
-      const chgEl = btn.querySelector<HTMLElement>('.sh-chg')!;
-      if (lim && lim.cool > 0.05) {
-        cdEl.hidden = false;
-        cdEl.textContent = `${Math.ceil(lim.cool)}`;
-      } else if (lim?.needsOpening) {
-        cdEl.hidden = false;
-        cdEl.textContent = '锁';
-      } else {
-        cdEl.hidden = true;
-      }
-      if (lim && lim.charges !== null) {
-        chgEl.hidden = false;
-        chgEl.textContent = `${lim.charges}`;
-      } else {
-        chgEl.hidden = true;
-      }
-    });
-
-    // World-projected Peril Mark
-    if (this.perilTarget && !this.perilEl.hidden) {
-      const p = this.perilTarget.pos.clone().project(camera);
-      if (p.z < 1) {
-        const x = (p.x * 0.5 + 0.5) * window.innerWidth;
-        const y = (-p.y * 0.5 + 0.5) * window.innerHeight;
-        this.perilEl.style.transform = `translate(${x}px, ${y}px)`;
-      } else {
-        this.perilEl.hidden = true;
-      }
+    // The duel fights with its own kit, so there is no spell to caption there.
+    const spell = s.mode === 'duel' ? undefined : SPELL_MAP[s.activeSpell];
+    this.caption.hidden = !spell;
+    if (spell) {
+      this.html('caption', this.caption, `<b>${spell.zh}</b><i>${spell.name}</i>`);
+      this.caption.style.setProperty('--c', spell.colour);
     }
   }
 
-  dispose(): void {
-    for (const u of this.unsubs) u();
-    this.unsubs = [];
+  private renderAim(s: HudState): void {
+    const charge = Math.min(1, Math.max(0, s.charge));
+    const spell = s.mode === 'duel' ? undefined : SPELL_MAP[s.activeSpell];
+    if (spell) this.aim.style.setProperty('--c', spell.colour);
+    this.aim.classList.toggle('charging', charge > 0.01);
+    this.ring.style.strokeDashoffset = (1 - charge).toFixed(3);
+    this.timeBadge.dataset.t = s.timeMode;
+    this.html('time', this.timeBadge, TIME_LABEL[s.timeMode]);
+    this.timeBadge.hidden = s.timeMode === 'run';
+  }
+
+  private renderDashes(s: HudState): void {
+    if (this.dashPips.length !== s.maxDashes) {
+      this.dashEl.innerHTML = Array.from({ length: s.maxDashes }, () => `<i class="pip"></i>`).join('');
+      this.dashPips = Array.from(this.dashEl.querySelectorAll<HTMLElement>('.pip'));
+    }
+    for (let i = 0; i < this.dashPips.length; i++) {
+      const pip = this.dashPips[i];
+      pip.classList.toggle('full', i < s.dashes);
+      const filling = i === s.dashes ? Math.min(1, Math.max(0, s.dashFill)) : 0;
+      pip.style.setProperty('--f', filling.toFixed(3));
+    }
+  }
+
+  private renderLife(dt: number, s: HudState): void {
+    const frac = s.maxHp > 0 ? Math.min(1, Math.max(0, s.hp / s.maxHp)) : 0;
+    if (frac < this.lifeGhostV) {
+      this.lifeHold += dt;
+      if (this.lifeHold > 0.35) this.lifeGhostV = Math.max(frac, this.lifeGhostV - dt * 0.6);
+    } else {
+      this.lifeGhostV = frac;
+      this.lifeHold = 0;
+    }
+    this.lifeFill.style.width = `${(frac * 100).toFixed(1)}%`;
+    this.lifeGhost.style.width = `${(this.lifeGhostV * 100).toFixed(1)}%`;
+    this.txt('life', this.lifeNum, String(Math.max(0, Math.ceil(s.hp))));
+    this.el.classList.toggle('low', frac > 0 && frac < 0.3);
+  }
+
+  private renderBoss(dt: number, s: HudState): void {
+    this.bossEl.hidden = !s.bossActive;
+    if (!s.bossActive) return;
+    this.txt('bossName', this.bossName, s.bossName);
+    this.txt('bossKick', this.bossKick, s.bossKicker);
+    const frac = s.bossMaxHp > 0 ? Math.min(1, Math.max(0, s.bossHp / s.bossMaxHp)) : 0;
+    if (frac < this.bossGhostV) {
+      this.bossHold += dt;
+      if (this.bossHold > 0.45) this.bossGhostV = Math.max(frac, this.bossGhostV - dt * 0.45);
+    } else {
+      this.bossGhostV = frac;
+      this.bossHold = 0;
+    }
+    this.bossFill.style.width = `${(frac * 100).toFixed(2)}%`;
+    this.bossGhost.style.width = `${(this.bossGhostV * 100).toFixed(2)}%`;
+    const line = this.sayTimer > 0 ? this.sayText : s.bossLine;
+    this.said.classList.toggle('on', line.length > 0);
+    if (this.sayTimer <= 0) this.txt('said', this.said, s.bossLine);
+  }
+
+  private renderDuel(s: HudState): void {
+    const on = s.mode === 'duel';
+    this.duelEl.hidden = !on;
+    if (!on) return;
+    this.html('duelRound', this.duelRound, `第 ${s.duelRound} 回合<i>Round ${s.duelRound}</i>`);
+    this.html('duelYou', this.duelYou, `<b>${s.duelYou}</b><i>你 You</i>`);
+    this.html('duelFoe', this.duelFoe, `<b>${s.duelFoe}</b><i>对手 Rival</i>`);
+    const frac = s.duelFoeMaxHp > 0 ? Math.min(1, Math.max(0, s.duelFoeHp / s.duelFoeMaxHp)) : 0;
+    this.duelFoeFill.style.width = `${(frac * 100).toFixed(1)}%`;
+    for (const el of this.abilityEls) {
+      const left = s.duelWaits[el.dataset.k ?? ''] ?? 0;
+      el.classList.toggle('wait', left > 0);
+      const span = el.querySelector('span');
+      if (span) this.txt(`ab${el.dataset.k ?? ''}`, span, left > 0 ? (left >= 1 ? String(Math.ceil(left)) : left.toFixed(1)) : '');
+    }
   }
 }

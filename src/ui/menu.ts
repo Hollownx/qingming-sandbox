@@ -1,246 +1,607 @@
-import type { CameraMode, GameMode, QualityLevel } from '../types';
-import { clearBests, isMahoragaTamed } from '../modes/bossMode';
+import type { CameraMode, QualitySetting, Settings } from '../types';
+import { DEFAULT_SETTINGS, loadSettings, nextCamera, nextQuality, saveSettings } from '../settings';
 
-const GESTURE_GUIDE = [
-  { img: './gestures/sword-dragon.svg', title: '✌️ 剑指 · 游龙御剑', action: '食指+中指伸直并拢', effect: '百口飞剑聚成游龙随指尖穿梭破敌' },
-  { img: './gestures/shield-fist.svg', title: '✊ 握拳 · 玄甲星盾', action: '五指紧握成拳，拇指外扣', effect: '张开六边形蜂巢护盾减免 75%+ 伤害' },
-  { img: './gestures/lotus-palm.svg', title: '🖐️ 张掌 · 青莲归位', action: '五指自然张开面向镜头', effect: '飞剑收束为少女背后羽扇光环' },
-  { img: './gestures/dageng-rock.svg', title: '🤘 道印 · 大庚金雷', action: '食指与小指伸出，余指内扣', effect: '主剑暴涨唤出金色辟邪神雷狂劈阵内' },
-  { img: './gestures/cleave-pinch.svg', title: '🤏 捏合 · 一剑断山', action: '大拇指与食指指尖轻触捏合', effect: '瞬间斩出空间光刃劈碎星核与高塔' },
-  { img: './gestures/beam-thumb.svg', title: '👍 竖指 · 翠绿光束', action: '四指蜷曲，大拇指竖起', effect: '机械腕炮发射高能翠绿等离子光束' },
-];
+/**
+ * The lobby: three ways to play, then Controls, Settings and Credits; the same
+ * column serves the pause page, and a wide mount beside it holds the boss cards.
+ * Keyboard, mouse and gamepad all drive it, and the buttons it shows are the ones
+ * of whichever device was touched last.
+ */
 
 export type MenuPage = 'main' | 'pause' | 'controls' | 'settings' | 'credits' | 'bosses' | 'result';
 
 export interface MenuCallbacks {
-  getMode: () => GameMode;
-  getQuality: () => QualityLevel;
-  getCameraMode: () => CameraMode;
-  getMuted: () => boolean;
-  onStartSandbox: () => void;
-  onStartHands: () => void;
-  onStartDuel: () => void;
-  onResume: () => void;
-  onResetWorld: () => void;
-  onBackToTitle: () => void;
-  onCycleQuality: () => void;
-  onCycleCamera: () => void;
-  onToggleMute: () => void;
-  onOpenBosses: () => void;
+  onStartSandbox(): void;
+  onStartDuel(): void;
+  onOpenBosses(): void;
+  onResume(): void;
+  onResetWorld(): void;
+  onBackToTitle(): void;
+  getSettings(): Settings;
+  /** The game applies the settings and saves them. */
+  onSettingsChanged(s: Settings): void;
+}
+
+type Device = 'keys' | 'pad';
+
+interface Choice {
+  zh: string;
+  en: string;
+  sub?: string;
+  badge?: string;
+  key?: string;
+  value?: () => string;
+  /** 0..1 position of a slider's handle. */
+  slide?: () => number;
+  set?: (fraction: number) => void;
+  nudge?: (dir: number) => void;
+  act?: () => void;
+}
+
+interface Bind {
+  keys: string;
+  pad: string;
+  zh: string;
+  en: string;
+}
+
+const SANDBOX_BINDS: Bind[] = [
+  { keys: 'W A S D', pad: '左摇杆', zh: '移动', en: 'Move' },
+  { keys: '鼠标', pad: '右摇杆', zh: '视角', en: 'Look' },
+  { keys: '空格', pad: 'A', zh: '跳跃，空中再按一次', en: 'Jump, and again in the air' },
+  { keys: 'Shift', pad: 'B', zh: '冲刺；按住为疾跑', en: 'Dash. Held on, sprint' },
+  { keys: '左键', pad: 'RT', zh: '施法；按住蓄力', en: 'Cast; hold for more' },
+  { keys: '1 – 9 或滚轮', pad: 'LB / RB', zh: '切换法术', en: 'Change spell' },
+  { keys: 'Tab', pad: 'Back', zh: '法术书', en: 'The book of spells' },
+  { keys: 'R', pad: 'Y 按住', zh: '重置草原', en: 'Reset the meadow' },
+];
+
+const DUEL_BINDS: Bind[] = [
+  { keys: 'W A S D', pad: '左摇杆', zh: '移动', en: 'Move' },
+  { keys: '空格', pad: 'A', zh: '跳跃，空中再按一次', en: 'Jump, and again in the air' },
+  { keys: 'Shift', pad: 'B', zh: '冲刺', en: 'Dash' },
+  { keys: '左键 轻点', pad: 'RB 轻点', zh: '雷电', en: 'Lightning' },
+  { keys: '左键 按住', pad: 'RB 按住', zh: '火球，蓄得越久越大', en: 'Fire, larger the longer' },
+  { keys: '右键', pad: 'LT', zh: '护盾', en: 'Ward' },
+  { keys: 'F', pad: 'X', zh: '石墙', en: 'Wall of stone' },
+  { keys: 'Q 或滚轮', pad: 'Y', zh: '爆阵', en: 'Explosion' },
+  { keys: 'E 按住', pad: 'LB 按住', zh: '霜息', en: 'Frost' },
+];
+
+const BOSS_BINDS: Bind[] = [
+  { keys: 'Q', pad: 'L3', zh: '空中下坠', en: 'Drop, in the air' },
+  { keys: 'Shift', pad: 'B', zh: '冲刺，共六次', en: 'Dash; six of them' },
+  { keys: '1 – 9', pad: 'LB / RB', zh: '切换法术', en: 'Change spell' },
+  { keys: 'Tab', pad: 'Back', zh: '法术书（仅九式）', en: 'The book of spells (nine only)' },
+];
+
+const SHARED_BINDS: Bind[] = [
+  { keys: 'P 或 Esc', pad: 'Start', zh: '菜单', en: 'Pause' },
+  { keys: 'V', pad: 'R3', zh: '切换视角', en: 'Change the view' },
+  { keys: 'M', pad: '—', zh: '声音开关', en: 'Sound on or off' },
+];
+
+const QUALITY_LABEL: Record<QualitySetting, string> = {
+  auto: '自动 Auto',
+  high: '高 High',
+  medium: '中 Medium',
+  low: '低 Low',
+};
+
+const CAMERA_LABEL: Record<CameraMode, string> = {
+  third: '第三人称 Third',
+  shoulder: '越肩 Shoulder',
+  first: '第一人称 First',
+};
+
+const PAD_FIRST = 380;
+const PAD_REPEAT = 140;
+
+function esc(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function clamp01(v: number): number {
+  return Math.min(1, Math.max(0, v));
 }
 
 export class LobbyMenu {
-  readonly root: HTMLElement;
-  page: MenuPage = 'main';
-  visible = true;
-  private focusIdx = 0;
-  private colEl: HTMLElement;
-  private pageEl: HTMLElement;
-  private bodyEl: HTMLElement;
-  private customMount: HTMLElement;
+  visible = false;
 
-  constructor(host: HTMLElement, private cb: MenuCallbacks) {
+  private readonly root: HTMLElement;
+  private readonly tag: HTMLElement;
+  private readonly body: HTMLElement;
+  private readonly foot: HTMLElement;
+  private readonly wide: HTMLElement;
+
+  private page: MenuPage = 'main';
+  /** The page Controls, Settings and Credits go back to. */
+  private home: 'main' | 'pause' = 'main';
+  private device: Device = 'keys';
+  private settings: Settings = loadSettings();
+  private choices: Choice[] = [];
+  private focus = 0;
+  private readonly focusOf: Partial<Record<MenuPage, number>> = {};
+  private sig = '';
+  private drag = -1;
+  private hideTimer = 0;
+  private raf = 0;
+  private padPrev: boolean[] = [];
+  private padDir = 0;
+  private padAt = 0;
+
+  constructor(root: HTMLElement, private readonly cb: MenuCallbacks) {
     this.root = document.createElement('div');
     this.root.id = 'lobby';
+    this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="lobby-col">
-        <div class="lobby-brand">
-          <div class="lobby-kicker">SMALL MAGIC : ECLIPSE × CYBER XIANXIA</div>
-          <h1 class="lobby-title">青冥问剑 · 蚀日篇</h1>
-          <div class="lobby-page-tag" id="lobby-page-tag"></div>
-        </div>
-        <div class="lobby-body" id="lobby-body"></div>
-        <div class="lobby-foot" id="lobby-foot">W / S 或 ↑ / ↓ 移动 · Enter 选择 · Esc 返回</div>
+      <div class="col">
+        <div class="kicker">Small Magic</div>
+        <div class="title">小魔法</div>
+        <div class="tag"></div>
+        <div class="body"></div>
+        <div class="foot"></div>
       </div>
-      <div class="lobby-wide" id="lobby-wide" hidden></div>
-    `;
-    host.appendChild(this.root);
-    this.colEl = this.root.querySelector('.lobby-col')!;
-    this.pageEl = this.root.querySelector('#lobby-page-tag')!;
-    this.bodyEl = this.root.querySelector('#lobby-body')!;
-    this.customMount = this.root.querySelector('#lobby-wide')!;
-    this.render();
+      <div class="wide" hidden></div>`;
+    root.appendChild(this.root);
+
+    this.tag = this.root.querySelector('.tag') as HTMLElement;
+    this.body = this.root.querySelector('.body') as HTMLElement;
+    this.foot = this.root.querySelector('.foot') as HTMLElement;
+    this.wide = this.root.querySelector('.wide') as HTMLElement;
+
+    this.body.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]');
+      if (btn) this.act(Number(btn.dataset.i));
+    });
+    this.body.addEventListener('mousemove', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]');
+      if (btn) this.setFocus(Number(btn.dataset.i));
+    });
+    this.body.addEventListener('pointerdown', (e) => {
+      const bar = (e.target as HTMLElement).closest<HTMLElement>('.bar');
+      const btn = bar?.closest<HTMLButtonElement>('button[data-i]');
+      if (!btn || !this.choices[Number(btn.dataset.i)]?.set) return;
+      this.drag = Number(btn.dataset.i);
+      this.setFocus(this.drag);
+      this.dragTo(e.clientX);
+      e.preventDefault();
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (this.drag >= 0) this.dragTo(e.clientX);
+    });
+    const endDrag = () => {
+      this.drag = -1;
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+    window.addEventListener('keydown', () => this.setDevice('keys'));
+    window.addEventListener('pointerdown', () => this.setDevice('keys'));
   }
 
   getWideMount(): HTMLElement {
-    return this.customMount;
+    return this.wide;
   }
 
   show(page: MenuPage): void {
+    if (page === 'main' || page === 'pause') this.home = page;
+    if (page === 'settings') this.settings = { ...this.cb.getSettings() };
     this.page = page;
     this.visible = true;
-    this.focusIdx = 0;
+    window.clearTimeout(this.hideTimer);
     this.root.hidden = false;
-    this.root.dataset.page = page;
+    this.root.classList.remove('gone');
+    this.focus = this.focusOf[page] ?? 0;
     this.render();
+    this.start();
   }
 
   hide(): void {
+    if (!this.visible) return;
     this.visible = false;
-    this.root.hidden = true;
-    this.customMount.hidden = true;
+    this.drag = -1;
+    this.root.classList.add('gone');
+    this.hideTimer = window.setTimeout(() => {
+      if (!this.visible) this.root.hidden = true;
+    }, 450);
+    this.stop();
   }
 
   handleKey(code: string): boolean {
     if (!this.visible) return false;
     if (this.page === 'bosses' || this.page === 'result') {
-      if (code === 'Escape') {
-        this.show(this.cb.getMode() === 'title' ? 'main' : 'pause');
+      if (code !== 'Escape' && code !== 'Start') return false;
+      this.cb.onBackToTitle();
+      return true;
+    }
+    switch (code) {
+      case 'ArrowUp':
+      case 'KeyW':
+        this.move(-1);
         return true;
-      }
-      return false;
+      case 'ArrowDown':
+      case 'KeyS':
+        this.move(1);
+        return true;
+      case 'ArrowLeft':
+      case 'KeyA':
+        this.nudge(-1);
+        return true;
+      case 'ArrowRight':
+      case 'KeyD':
+        this.nudge(1);
+        return true;
+      case 'Enter':
+      case 'NumpadEnter':
+      case 'Space':
+        this.act(this.focus);
+        return true;
+      case 'Escape':
+      case 'Backspace':
+        this.back();
+        return true;
+      case 'KeyR':
+        if (this.page !== 'pause') return false;
+        this.cb.onResetWorld();
+        return true;
+      default:
+        return false;
     }
-
-    const items = this.bodyEl.querySelectorAll<HTMLButtonElement>('.m-choice:not(:disabled)');
-    if (code === 'ArrowDown' || code === 'KeyS') {
-      if (items.length > 0) this.setFocus((this.focusIdx + 1) % items.length, items);
-      return true;
-    }
-    if (code === 'ArrowUp' || code === 'KeyW') {
-      if (items.length > 0) this.setFocus((this.focusIdx - 1 + items.length) % items.length, items);
-      return true;
-    }
-    if (code === 'Enter' || code === 'Space') {
-      items[this.focusIdx]?.click();
-      return true;
-    }
-    if (code === 'Escape') {
-      this.goBack();
-      return true;
-    }
-    return false;
   }
 
-  private goBack(): void {
-    if (this.page === 'main') return;
-    if (this.page === 'pause') {
-      this.cb.onResume();
-      return;
-    }
-    this.show(this.cb.getMode() === 'title' ? 'main' : 'pause');
-  }
-
-  private setFocus(idx: number, items: NodeListOf<HTMLButtonElement>): void {
-    this.focusIdx = idx;
-    items.forEach((b, i) => b.classList.toggle('is-active', i === idx));
-  }
-
-  render(): void {
-    const isWide = this.page === 'bosses' || this.page === 'result';
-    this.colEl.hidden = isWide;
-    this.customMount.hidden = !isWide;
-    if (isWide) return;
-
-    const titles: Record<string, string> = {
-      main: '',
-      pause: '停顿 · PAUSE',
-      controls: '操作与手势 · CONTROLS',
-      settings: '系统设置 · SETTINGS',
-      credits: '制作与开源 · CREDITS',
+  private start(): void {
+    if (this.raf) return;
+    const tick = (now: number) => {
+      this.raf = requestAnimationFrame(tick);
+      this.pollPad(now);
     };
-    this.pageEl.textContent = titles[this.page] ?? '';
+    this.raf = requestAnimationFrame(tick);
+  }
 
-    if (this.page === 'main') {
-      this.renderChoices([
-        { label: '自由沙盒', sub: '24 术式 · 御剑飞行 · 可破坏花海宗门', action: () => this.cb.onStartSandbox(), primary: true },
-        { label: 'Boss 挑战', sub: '先驱零式 · 天劫神将 · 灰烬之王', action: () => this.cb.onOpenBosses() },
-        { label: '剑道切磋 (AI 1v1)', sub: '五局三胜制 · 对战玄枢剑傀', action: () => this.cb.onStartDuel() },
-        { label: '手势御剑', sub: 'MediaPipe 摄像头六式手印实时御剑', action: () => this.cb.onStartHands() },
-        { label: '操作说明', sub: '键鼠按键与六式摄像头手印图鉴', action: () => this.show('controls') },
-        { label: '系统设置', sub: '画质 · 视角 · 音效 · 存档管理', action: () => this.show('settings') },
-        { label: '制作名单', sub: '架构致敬 · MIT 原创声明', action: () => this.show('credits') },
-      ]);
+  private stop(): void {
+    if (!this.raf) return;
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.padPrev = [];
+    this.padDir = 0;
+  }
+
+  /** The pad drives the menu as the keys do; a held direction repeats. */
+  private pollPad(now: number): void {
+    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+    let pad: Gamepad | null = null;
+    for (const p of pads) {
+      if (p && p.connected && p.buttons.length > 9) {
+        pad = p;
+        break;
+      }
+    }
+    if (!pad) {
+      this.padPrev = [];
       return;
     }
+    const down = pad.buttons.map((b) => b.pressed || b.value > 0.5);
+    const x = pad.axes[0] ?? 0;
+    const y = pad.axes[1] ?? 0;
+    const dirX = (down[15] ? 1 : 0) - (down[14] ? 1 : 0) + (x > 0.55 ? 1 : 0) - (x < -0.55 ? 1 : 0);
+    const dirY = (down[13] ? 1 : 0) - (down[12] ? 1 : 0) + (y > 0.55 ? 1 : 0) - (y < -0.55 ? 1 : 0);
+    const dir = dirY !== 0 ? dirY * 2 : dirX;
+    const start = down[9] === true && this.padPrev[9] !== true;
+    const choose = down[0] === true && this.padPrev[0] !== true;
+    const leave = down[1] === true && this.padPrev[1] !== true;
+    this.padPrev = down;
 
-    if (this.page === 'pause') {
-      this.renderChoices([
-        { label: '继续游玩', sub: '回到当前战场', action: () => this.cb.onResume(), primary: true },
-        { label: '重开 / 复原天地', sub: '重置山川草木、楼阁与 Boss (R)', action: () => { this.cb.onResetWorld(); this.cb.onResume(); } },
-        { label: 'Boss 挑战', sub: '切换挑战三大魔神', action: () => this.cb.onOpenBosses() },
-        { label: '操作说明', sub: '查看按键与手势图鉴', action: () => this.show('controls') },
-        { label: '系统设置', sub: '调整画质、视角与声音', action: () => this.show('settings') },
-        { label: '返回主菜单', sub: '退出当前模式并回到主界面', action: () => this.cb.onBackToTitle() },
-      ]);
-      return;
-    }
+    if (down.some(Boolean) || dir !== 0) this.setDevice('pad');
+    if (!this.visible) return;
 
-    if (this.page === 'controls') {
-      const gestureCards = GESTURE_GUIDE.map(
-        (g) => `<div class="g-mini"><img src="${g.img}" alt="${g.title}" /><div><b>${g.title}</b><span>${g.action}：${g.effect}</span></div></div>`
-      ).join('');
-      this.bodyEl.innerHTML = `
-        <div class="m-scroll">
-          <div class="m-kv"><span>WASD / Space</span><em>移动 / 二段跳跃</em></div>
-          <div class="m-kv"><span>E 或 双击 Space</span><em>御剑飞行（Boss / 决斗中禁用）</em></div>
-          <div class="m-kv"><span>Shift / C</span><em>极速御剑 / 下降落剑</em></div>
-          <div class="m-kv"><span>数字 1 - 9 / 滚轮</span><em>切换手牌 9 槽神通术式</em></div>
-          <div class="m-kv"><span>左键（点击 / 长按 / 拖拽）</span><em>施放当前选中术式</em></div>
-          <div class="m-kv"><span>右键 / 按住 Q</span><em>张开六边形蜂巢星盾</em></div>
-          <div class="m-kv"><span>T / Tab / R / V</span><em>光阴静止 · 24式法典 · 重置 · 视角</em></div>
-          <div class="m-section-lbl">六式摄像头手印</div>
-          <div class="g-mini-grid">${gestureCards}</div>
-        </div>
-        <div class="m-actions"></div>
-      `;
-      this.appendChoices(this.bodyEl.querySelector('.m-actions')!, [
-        { label: '返回', sub: 'Esc', action: () => this.goBack() },
-      ]);
-      return;
-    }
-
-    if (this.page === 'settings') {
-      const camLabel: Record<CameraMode, string> = { third: '第三人称', shoulder: '越肩视角', first: '第一人称' };
-      this.renderChoices([
-        { label: '渲染画质', value: this.cb.getQuality().toUpperCase(), action: () => { this.cb.onCycleQuality(); this.render(); } },
-        { label: '镜头视角 (V)', value: camLabel[this.cb.getCameraMode()], action: () => { this.cb.onCycleCamera(); this.render(); } },
-        { label: '程序合成音效 (M)', value: this.cb.getMuted() ? '已静音' : '开启', action: () => { this.cb.onToggleMute(); this.render(); } },
-        { label: '摩合罗迦助战印记', value: isMahoragaTamed() ? '已降伏解锁' : '未降伏', action: () => {} },
-        { label: '清除本地战绩与降伏存档', value: '重置', action: () => { clearBests(); this.render(); } },
-        { label: '返回', sub: 'Esc', action: () => this.goBack() },
-      ]);
-      return;
-    }
-
-    if (this.page === 'credits') {
-      this.bodyEl.innerHTML = `
-        <div class="m-scroll">
-          <p class="m-para"><b>青冥问剑 · 蚀日篇 (Qingming Eclipse)</b> 为 100% 原创 MIT 开源 WebGL 项目，部署于 <code>moonai.loan</code>。</p>
-          <p class="m-para"><b>玩法与结构致敬：</b>深度参考 <i>Small Magic: Eclipse</i> (blendi / oddava / 梦神汉化版架构)，独立重写 24 式仙箓、9 槽法盘、Feel 顿挫导演与三大 Boss 挑战系统。</p>
-          <p class="m-para"><b>视觉与引擎：</b>Three.js 实时着色器草海 + 刚体可碎殿宇 + 第三人称赛博机甲少女 + 御剑飞行 + MediaPipe 实时手势识别。</p>
-        </div>
-        <div class="m-actions"></div>
-      `;
-      this.appendChoices(this.bodyEl.querySelector('.m-actions')!, [
-        { label: '返回', sub: 'Esc', action: () => this.goBack() },
-      ]);
+    const wide = this.page === 'bosses' || this.page === 'result';
+    if (start) {
+      if (wide) this.cb.onBackToTitle();
+      else this.back();
+    } else if (!wide) {
+      if (dir !== 0) {
+        if (dir !== this.padDir) {
+          this.padDir = dir;
+          this.padAt = now + PAD_FIRST;
+          if (dir === -2) this.move(-1);
+          else if (dir === 2) this.move(1);
+          else this.nudge(dir);
+        } else if (now >= this.padAt) {
+          this.padAt = now + PAD_REPEAT;
+          if (dir === -2) this.move(-1);
+          else if (dir === 2) this.move(1);
+          else this.nudge(dir);
+        }
+      } else {
+        this.padDir = 0;
+      }
+      if (choose) this.act(this.focus);
+      else if (leave) this.back();
     }
   }
 
-  private renderChoices(list: { label: string; sub?: string; value?: string; action: () => void; primary?: boolean }[]): void {
-    this.bodyEl.innerHTML = `<div class="m-list"></div>`;
-    this.appendChoices(this.bodyEl.querySelector('.m-list')!, list);
+  private setDevice(device: Device): void {
+    if (this.device === device) return;
+    this.device = device;
+    if (this.visible) this.render();
   }
 
-  private appendChoices(
-    container: HTMLElement,
-    list: { label: string; sub?: string; value?: string; action: () => void; primary?: boolean }[]
-  ): void {
-    list.forEach((item, idx) => {
-      const btn = document.createElement('button');
-      btn.className = `m-choice${idx === 0 ? ' is-active' : ''}${item.primary ? ' is-primary' : ''}`;
-      btn.innerHTML = `
-        <span class="m-dot"></span>
-        <span class="m-label">${item.label}</span>
-        ${item.value ? `<span class="m-val">${item.value}</span>` : item.sub ? `<span class="m-sub">${item.sub}</span>` : ''}
-      `;
-      btn.onmouseenter = () => {
-        const all = this.bodyEl.querySelectorAll<HTMLButtonElement>('.m-choice:not(:disabled)');
-        const pos = Array.from(all).indexOf(btn);
-        if (pos >= 0) this.setFocus(pos, all);
-      };
-      btn.onclick = () => item.action();
-      container.appendChild(btn);
-    });
+  private move(step: number): void {
+    const n = this.choices.length;
+    if (n === 0) return;
+    this.setFocus((((this.focus + step) % n) + n) % n);
+  }
+
+  private setFocus(idx: number): void {
+    if (idx === this.focus || !this.choices[idx]) return;
+    this.focus = idx;
+    this.focusOf[this.page] = idx;
+    for (const btn of this.body.querySelectorAll<HTMLButtonElement>('button[data-i]')) {
+      btn.classList.toggle('at', Number(btn.dataset.i) === idx);
+    }
+  }
+
+  private nudge(dir: number): void {
+    const choice = this.choices[this.focus];
+    if (!choice?.nudge) return;
+    choice.nudge(dir);
+    this.render();
+  }
+
+  private act(idx: number): void {
+    const choice = this.choices[idx];
+    if (!choice) return;
+    this.focus = idx;
+    this.focusOf[this.page] = idx;
+    if (choice.act) choice.act();
+    else if (choice.nudge) this.nudge(1);
+  }
+
+  private back(): void {
+    if (this.page === 'pause') this.cb.onResume();
+    else if (this.page !== 'main') this.show(this.home);
+  }
+
+  private dragTo(clientX: number): void {
+    const choice = this.choices[this.drag];
+    const bar = this.body.querySelector<HTMLElement>(`button[data-i="${this.drag}"] .bar`);
+    if (!choice?.set || !bar) return;
+    const box = bar.getBoundingClientRect();
+    choice.set(clamp01((clientX - box.left) / Math.max(1, box.width)));
+    this.render();
+  }
+
+  private commit(): void {
+    saveSettings(this.settings);
+    this.cb.onSettingsChanged({ ...this.settings });
+  }
+
+  private bindRows(list: Bind[]): string {
+    const device = this.device;
+    return list
+      .map(
+        (b) =>
+          `<div class="krow"><b>${esc(device === 'keys' ? b.keys : b.pad)}</b>` +
+          `<span>${esc(b.zh)}<i>${esc(b.en)}</i></span></div>`,
+      )
+      .join('');
+  }
+
+  private pageContent(): { tag: string; html: string; choices: Choice[] } {
+    const back: Choice = {
+      zh: '返回',
+      en: 'Back',
+      key: this.device === 'keys' ? 'Esc' : 'B',
+      act: () => this.back(),
+    };
+    switch (this.page) {
+      case 'pause':
+        return {
+          tag: '暂停 · Paused',
+          html: '',
+          choices: [
+            { zh: '继续', en: 'Resume', key: this.device === 'keys' ? 'Esc' : 'B', act: () => this.cb.onResume() },
+            { zh: '重置草原', en: 'Reset the meadow', key: 'R', act: () => this.cb.onResetWorld() },
+            { zh: '设置', en: 'Settings', act: () => this.show('settings') },
+            { zh: '操作', en: 'Controls', act: () => this.show('controls') },
+            { zh: '回到标题', en: 'Back to the title', act: () => this.cb.onBackToTitle() },
+          ],
+        };
+      case 'controls':
+        return {
+          tag: '操作 · Controls',
+          html:
+            `<div class="keys">` +
+            `<h4>沙盒 <i>The sandbox</i></h4>${this.bindRows(SANDBOX_BINDS)}` +
+            `<h4>决斗 <i>The duel</i></h4>${this.bindRows(DUEL_BINDS)}` +
+            `<h4>首领战 <i>Boss fights</i></h4>${this.bindRows(BOSS_BINDS)}` +
+            `<h4>通用 <i>Always</i></h4>${this.bindRows(SHARED_BINDS)}` +
+            `</div>`,
+          choices: [back],
+        };
+      case 'settings': {
+        const s = this.settings;
+        return {
+          tag: '设置 · Settings',
+          html: '',
+          choices: [
+            {
+              zh: '音量',
+              en: 'Volume',
+              value: () => `${Math.round(s.volume * 100)}%`,
+              slide: () => s.volume,
+              set: (f) => {
+                s.volume = f;
+                this.commit();
+              },
+              nudge: (d) => {
+                s.volume = clamp01(Math.round((s.volume + d * 0.05) * 100) / 100);
+                this.commit();
+              },
+            },
+            {
+              zh: '鼠标灵敏度',
+              en: 'Mouse sensitivity',
+              value: () => `${s.mouse.toFixed(1)}×`,
+              slide: () => (s.mouse - 0.1) / 2.9,
+              set: (f) => {
+                s.mouse = Math.round((0.1 + f * 2.9) * 10) / 10;
+                this.commit();
+              },
+              nudge: (d) => {
+                s.mouse = Math.min(3, Math.max(0.1, Math.round((s.mouse + d * 0.1) * 10) / 10));
+                this.commit();
+              },
+            },
+            {
+              zh: '画质',
+              en: 'Quality',
+              value: () => QUALITY_LABEL[s.quality],
+              nudge: () => {
+                s.quality = nextQuality(s.quality);
+                this.commit();
+              },
+              act: () => {
+                s.quality = nextQuality(s.quality);
+                this.commit();
+              },
+            },
+            {
+              zh: '帧率显示',
+              en: 'Frame rate',
+              value: () => (s.fps ? '显示 Shown' : '隐藏 Hidden'),
+              nudge: () => {
+                s.fps = !s.fps;
+                this.commit();
+              },
+              act: () => {
+                s.fps = !s.fps;
+                this.commit();
+              },
+            },
+            {
+              zh: '视角',
+              en: 'View',
+              value: () => CAMERA_LABEL[s.camera],
+              nudge: () => {
+                s.camera = nextCamera(s.camera);
+                this.commit();
+              },
+              act: () => {
+                s.camera = nextCamera(s.camera);
+                this.commit();
+              },
+            },
+            {
+              zh: '静音',
+              en: 'Sound',
+              value: () => (s.muted ? '关 Off' : '开 On'),
+              nudge: () => {
+                s.muted = !s.muted;
+                this.commit();
+              },
+              act: () => {
+                s.muted = !s.muted;
+                this.commit();
+              },
+            },
+            {
+              zh: '恢复默认',
+              en: 'Reset to defaults',
+              act: () => {
+                this.settings = { ...DEFAULT_SETTINGS };
+                this.commit();
+              },
+            },
+            back,
+          ],
+        };
+      }
+      case 'credits':
+        return {
+          tag: '制作名单 · Credits',
+          html:
+            `<div class="prose">` +
+            `<p><b>Small Magic · 小魔法</b> 由 blendi 制作，与 Patch 合作。<i>Small Magic is made by blendi, with Patch.</i></p>` +
+            `<p>音乐：Kevin MacLeod 的 "Achaidh Cheide"、"Enchanted Valley" 与 "Evening Fall (Harp)"（incompetech.com），CC BY 4.0。<i>Music by Kevin MacLeod, licensed Creative Commons: By Attribution 4.0.</i></p>` +
+            `<p>聚岳吞日的合唱 "Agnus Dei X" 与蚀日天顶的 "Fate and Fortune"（Scott Buckley）同以 CC BY 4.0 释出。<i>Gather's choir and Zenith's music, under the same licence.</i></p>` +
+            `<p>草原、法杖、法术与法阵皆由代码生成；Hyperion 的身躯出自 3D 模型。<i>The meadow, the staff, the spells and their circles are made in code.</i></p>` +
+            `<p>基于 three.js 构建。<i>Built on three.js.</i></p>` +
+            `</div>`,
+          choices: [back],
+        };
+      default:
+        return {
+          tag: '主菜单 · Main menu',
+          html: '',
+          choices: [
+            {
+              zh: '首领战',
+              en: 'Boss fights',
+              sub: '与行走的太阳 Hyperion 决一死战',
+              badge: '新',
+              act: () => this.cb.onOpenBosses(),
+            },
+            {
+              zh: '决斗',
+              en: 'The duel',
+              sub: '与另一位巫师一对一',
+              act: () => this.cb.onStartDuel(),
+            },
+            {
+              zh: '沙盒',
+              en: 'The sandbox',
+              sub: '十五式法术，随手施放',
+              act: () => this.cb.onStartSandbox(),
+            },
+            { zh: '操作', en: 'Controls', act: () => this.show('controls') },
+            { zh: '设置', en: 'Settings', act: () => this.show('settings') },
+            { zh: '制作名单', en: 'Credits', act: () => this.show('credits') },
+          ],
+        };
+    }
+  }
+
+  private choiceHtml(c: Choice, i: number): string {
+    const sub = c.sub ? `<span class="sub">${esc(c.sub)}</span>` : '';
+    const badge = c.badge ? `<em class="badge">${esc(c.badge)}</em>` : '';
+    const bar = c.slide
+      ? `<span class="bar"><i style="width:${(clamp01(c.slide()) * 100).toFixed(1)}%"></i></span>`
+      : '';
+    const value = c.value ? `<span class="val">${esc(c.value())}</span>` : '';
+    const key = c.key ? `<span class="pill">${esc(c.key)}</span>` : '';
+    return (
+      `<button data-i="${i}" class="${c.slide ? 'slider' : ''}${i === this.focus ? ' at' : ''}">` +
+      `<span class="dot"></span>` +
+      `<span class="lbl"><b>${esc(c.zh)}</b><i>${esc(c.en)}</i>${sub}</span>` +
+      `${badge}${bar}${value}${key}</button>`
+    );
+  }
+
+  private render(): void {
+    const wide = this.page === 'bosses' || this.page === 'result';
+    this.root.classList.toggle('own', wide);
+    this.wide.hidden = !wide;
+    if (wide) {
+      this.sig = '';
+      return;
+    }
+    const { tag, html, choices } = this.pageContent();
+    this.choices = choices;
+    if (this.focus >= choices.length) this.focus = 0;
+    const sig =
+      `${this.page}|${this.device}|${html}|` +
+      choices
+        .map((c) => `${c.zh}${c.en}${c.sub ?? ''}${c.badge ?? ''}${c.key ?? ''}${c.value?.() ?? ''}${c.slide?.() ?? ''}`)
+        .join('|');
+    this.tag.textContent = tag;
+    this.foot.innerHTML =
+      this.device === 'keys'
+        ? `<span class="pill">↑</span><span class="pill">↓</span>选择 <span class="pill">Enter</span>确认 <span class="pill">Esc</span>返回`
+        : `<span class="pill">十字键</span>选择 <span class="pill">A</span>确认 <span class="pill">B</span>返回`;
+    if (sig === this.sig) return;
+    this.sig = sig;
+    this.body.innerHTML = `${html}<div class="list">${choices.map((c, i) => this.choiceHtml(c, i)).join('')}</div>`;
   }
 }
