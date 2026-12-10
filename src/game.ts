@@ -44,6 +44,7 @@ import { BossUi } from './ui/bossUi';
 import { SpellBook } from './ui/spellBook';
 import { CombatHud } from './ui/combatHud';
 import { Callouts } from './ui/callout';
+import { showFatal } from './ui/fatal';
 import { raycastAimPoint, stepVisuals, stepWorld } from './worldStep';
 
 const BOSS_NAME = 'Hyperion';
@@ -51,6 +52,10 @@ const BOSS_KICKER = 'The Sun That Walks · 蚀日行者';
 const STAFF_OFFSET = new THREE.Vector3(0.32, 1.38, 0);
 /** Where shots and pillars aim on Hyperion: his chest, not his feet. */
 const BOSS_CHEST = new THREE.Vector3(0, 6, 0);
+/** Points of the canvas the black-frame check looks at. */
+const FRAME_SAMPLES: [number, number][] = [
+  [0.5, 0.5], [0.2, 0.8], [0.8, 0.2], [0.5, 0.92], [0.5, 0.08],
+];
 
 /** How the wizard moves in each mode. Boss dashes are the six the page describes. */
 const MOVE: Record<Exclude<GameMode, 'title'>, MoveConfig> = {
@@ -126,6 +131,8 @@ export class QingmingGame {
   private bossAim = new THREE.Vector3();
   private slowFactor = 1;
   private slowLeft = 0;
+  private blackChecks = 0;
+  private blackRetried = false;
   private gradeSkip = 30;
   private gradeFrames = 0;
   private gradeMs = 0;
@@ -210,6 +217,14 @@ export class QingmingGame {
 
     const hudRoot = document.getElementById('hud-root')!;
     this.callouts = new Callouts(hudRoot);
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.callouts.show('GPU 上下文丢失，正在等待恢复 · GPU context lost', '#fb7185');
+    });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.applyQuality();
+      this.callouts.show('GPU 上下文已恢复 · GPU context restored', '#34f5a5');
+    });
     this.hud = new CombatHud(hudRoot, (slot) => this.selectSlot(slot));
     this.book = new SpellBook(hudRoot, {
       getBook: () => (this.mode === 'boss' ? BOSS_BOOK : SANDBOX_BOOK),
@@ -583,6 +598,57 @@ export class QingmingGame {
     };
   }
 
+  /**
+   * Right after a frame is drawn, look at what actually reached the canvas. A
+   * framebuffer the driver cannot fill draws black with no error at all, so the
+   * only way to know is to read it back.
+   */
+  private checkFrame(): void {
+    if (this.blackChecks > 40) return;
+    this.blackChecks++;
+    const gl = this.renderer.getContext();
+    if (gl.isContextLost()) return;
+    this.renderer.setRenderTarget(null);
+    const px = new Uint8Array(4);
+    let lit = 0;
+    for (const [fx, fy] of FRAME_SAMPLES) {
+      gl.readPixels(Math.floor(fx * gl.drawingBufferWidth), Math.floor(fy * gl.drawingBufferHeight), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (px[0] + px[1] + px[2] > 12) lit++;
+    }
+    if (lit > 0) {
+      this.blackChecks = 99;
+      return;
+    }
+    if (this.blackChecks < 8) return;
+
+    if (!this.blackRetried) {
+      this.blackRetried = true;
+      this.blackChecks = 0;
+      applyQualityProfile(
+        { ...this.quality.profile, samples: 0 },
+        {
+          renderer: this.renderer,
+          composer: this.composer,
+          grass: this.grass,
+          foliage: this.foliage,
+          structures: this.structRenderer,
+          scene: this.scene,
+        },
+        { multisampling: false },
+      );
+      this.callouts.show('检测到黑帧：已关闭多重采样 · Black frames: multisampling off', '#fbbf24');
+      return;
+    }
+
+    this.blackChecks = 99;
+    showFatal(
+      document.getElementById('hud-root')!,
+      '画面渲染为全黑：显卡驱动无法填充这个渲染目标。请更新显卡驱动，或在浏览器里打开硬件加速后重试。' +
+        ' Every frame came back black: this GPU driver cannot fill the render target. Update the driver or turn hardware acceleration on.',
+      `context lost: ${gl.isContextLost()} · samples: ${this.quality.profile.samples} · buffer: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
+    );
+  }
+
   private measure(realDt: number): void {
     this.fpsFrames++;
     this.fpsTime += realDt;
@@ -723,6 +789,7 @@ export class QingmingGame {
     });
 
     this.composer.render();
+    this.checkFrame();
     requestAnimationFrame(this.loop);
   };
 }
