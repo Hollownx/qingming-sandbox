@@ -21,9 +21,15 @@ export function raycastAimPoint(
   camera: THREE.PerspectiveCamera,
   rigid: RigidWorld,
   terrain: CultivationTerrain,
+  /** The hand's fingertip in 0..1 screen space when gestures are on. */
+  handAim?: { aimU: number; aimV: number } | null,
 ): THREE.Vector3 {
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const eye = camera.position;
+  if (handAim) {
+    const ndc = new THREE.Vector3(handAim.aimU * 2 - 1, -(handAim.aimV * 2 - 1), 0.5).unproject(camera);
+    dir.copy(ndc).sub(eye).normalize();
+  }
   const hitB = rigid.raycast(eye, dir, 96);
   let hitGroundDist = 96;
   const probe = new THREE.Vector3();

@@ -79,6 +79,17 @@ const SHARED_BINDS: Bind[] = [
   { keys: 'P 或 Esc', pad: 'Start', zh: '菜单', en: 'Pause' },
   { keys: 'V', pad: 'R3', zh: '切换视角', en: 'Change the view' },
   { keys: 'M', pad: '—', zh: '声音开关', en: 'Sound on or off' },
+  { keys: 'H', pad: '—', zh: '摄像头手势开关', en: 'Camera gestures on or off' },
+];
+
+/** What the six hand signs do once gestures are on. */
+const GESTURE_BINDS: Bind[] = [
+  { keys: '✌️ 剑指', pad: '—', zh: '按住施法', en: 'Hold the cast button' },
+  { keys: '✊ 握拳', pad: '—', zh: '副键', en: 'Secondary button' },
+  { keys: '🖐️ 张掌', pad: '—', zh: '待命', en: 'Idle' },
+  { keys: '🤘 道印', pad: '—', zh: '下一个法术', en: 'Next spell' },
+  { keys: '🤏 捏合', pad: '—', zh: '上一个法术', en: 'Previous spell' },
+  { keys: '👍 竖拇指', pad: '—', zh: '冲刺', en: 'Dash' },
 ];
 
 const QUALITY_LABEL: Record<QualitySetting, string> = {
@@ -417,6 +428,7 @@ export class LobbyMenu {
             `<h4>决斗 <i>The duel</i></h4>${this.bindRows(DUEL_BINDS)}` +
             `<h4>首领战 <i>Boss fights</i></h4>${this.bindRows(BOSS_BINDS)}` +
             `<h4>通用 <i>Always</i></h4>${this.bindRows(SHARED_BINDS)}` +
+            `<h4>摄像头手势 <i>Camera gestures</i></h4>${this.bindRows(GESTURE_BINDS)}` +
             `</div>`,
           choices: [back],
         };

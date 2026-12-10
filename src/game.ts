@@ -37,6 +37,7 @@ import {
   type PlayerRigState,
 } from './player/cameraRig';
 import { InputController, type FrameInput } from './input/controller';
+import { HandGestureService, type GestureForm } from './input/hands';
 import { SoundSynth } from './audio/synth';
 import { LobbyMenu } from './ui/menu';
 import { BossUi } from './ui/bossUi';
@@ -96,6 +97,10 @@ export class QingmingGame {
   private duel: DuelSession;
   private maiden: MechaMaiden;
   private input: InputController;
+  private hands = new HandGestureService();
+  private prevForm: GestureForm = 'LOTUS';
+  private prevCast = false;
+  private prevSecondary = false;
   private sound = new SoundSynth();
 
   private lobby: LobbyMenu;
@@ -260,6 +265,10 @@ export class QingmingGame {
     document.getElementById('bar-menu')?.addEventListener('click', () => this.togglePauseMenu());
     document.getElementById('bar-book')?.addEventListener('click', () => this.toggleBook());
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyH' && !e.repeat) {
+        void this.toggleHands();
+        return;
+      }
       if (this.book.handleKey(e.code) || (this.lobby.visible && this.lobby.handleKey(e.code))) {
         this.input.clearPressed();
         e.preventDefault();
@@ -315,9 +324,47 @@ export class QingmingGame {
     return bar[Math.max(0, Math.min(8, this.activeSlot))] ?? this.sandboxBar[0] ?? 'fire';
   }
 
+  private async toggleHands(): Promise<void> {
+    await this.hands.toggle();
+    this.prevForm = 'LOTUS';
+    this.prevCast = false;
+    this.prevSecondary = false;
+    this.callouts.show(this.hands.status, this.hands.enabled ? '#34f5a5' : '#94a3b8');
+    this.syncLock();
+  }
+
+  /**
+   * The six hand signs are an input layer: sword sign holds the cast button, fist
+   * holds the secondary button, open palm idles, rock and pinch step through the
+   * bar, thumb up dashes. The fingertip aims.
+   */
+  private gestureInput(inp: FrameInput): FrameInput {
+    if (!this.hands.enabled) return inp;
+    const form = this.hands.detectedForm;
+    const entered = form !== this.prevForm;
+    this.prevForm = form;
+
+    const castHeld = inp.castHeld || form === 'DRAGON';
+    const secondaryHeld = inp.secondaryHeld || form === 'SHIELD';
+    const out: FrameInput = {
+      ...inp,
+      castHeld,
+      castPressed: inp.castPressed || (castHeld && !this.prevCast),
+      castReleased: inp.castReleased || (!castHeld && this.prevCast),
+      secondaryHeld,
+      secondaryPressed: inp.secondaryPressed || (secondaryHeld && !this.prevSecondary),
+    };
+    this.prevCast = castHeld;
+    this.prevSecondary = secondaryHeld;
+    if (entered && form === 'DAGENG') out.wheelStep = 1;
+    else if (entered && form === 'CLEAVE') out.wheelStep = -1;
+    else if (entered && form === 'BEAM') out.dashPressed = true;
+    return out;
+  }
+
   private syncLock(): void {
     const modal = this.mode === 'title' || this.paused || this.lobby.visible || this.book.open;
-    this.input.lockable = !modal;
+    this.input.lockable = !modal && !this.hands.enabled;
     if (this.input.lockable === false && document.pointerLockElement) document.exitPointerLock?.();
   }
 
@@ -564,7 +611,8 @@ export class QingmingGame {
     this.lastT = now;
     this.measure(realDt);
 
-    const inp = this.input.read();
+    this.hands.poll(now / 1000);
+    const inp = this.gestureInput(this.input.read());
     this.book.step(realDt);
     const title = this.mode === 'title';
     const paused = this.paused || this.lobby.visible || this.book.open;
@@ -608,7 +656,7 @@ export class QingmingGame {
       updateCameraRig(paused ? 0 : realDt, inp, this.settings.camera, this.rig, this.camera, this.terrain, 0, this.rig.shake);
     }
 
-    const aim = raycastAimPoint(this.camera, this.rigid, this.terrain);
+    const aim = raycastAimPoint(this.camera, this.rigid, this.terrain, this.hands.enabled ? this.hands : null);
     const casting = !title && !paused && this.mode !== 'duel';
     if (casting) {
       if (this.mode === 'boss' && !this.bossMode.canCast(spell, timeMode !== 'run')) {
