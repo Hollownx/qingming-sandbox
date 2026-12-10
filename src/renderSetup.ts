@@ -154,7 +154,8 @@ function applyRenderQuality(
 export function createGoldenHourRenderRig(
   container: HTMLElement,
   scene: THREE.Scene,
-  profile: QualityProfile
+  profile: QualityProfile,
+  opts?: { multisampling?: boolean }
 ): RenderRig {
   const w = container.clientWidth || window.innerWidth;
   const h = container.clientHeight || window.innerHeight;
@@ -198,7 +199,7 @@ export function createGoldenHourRenderRig(
   scene.add(sunLight);
 
   const wantedSamples = Math.min(profile.samples, renderer.capabilities.maxSamples);
-  const msaa = multisampledTargetWorks(renderer, wantedSamples, floatTargets);
+  const msaa = opts?.multisampling === false ? false : multisampledTargetWorks(renderer, wantedSamples, floatTargets);
   const target = new THREE.WebGLRenderTarget(w, h, {
     type: floatTargets ? THREE.HalfFloatType : THREE.UnsignedByteType,
     samples: msaa ? wantedSamples : 0,

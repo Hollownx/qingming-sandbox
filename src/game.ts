@@ -52,6 +52,8 @@ const BOSS_KICKER = 'The Sun That Walks · 蚀日行者';
 const STAFF_OFFSET = new THREE.Vector3(0.32, 1.38, 0);
 /** Where shots and pillars aim on Hyperion: his chest, not his feet. */
 const BOSS_CHEST = new THREE.Vector3(0, 6, 0);
+/** Set once this machine has shown it cannot draw multisampled frames. */
+const NO_MSAA_KEY = 'qingming.render.nomsaa';
 /** Points of the canvas the black-frame check looks at. */
 const FRAME_SAMPLES: [number, number][] = [
   [0.5, 0.5], [0.2, 0.8], [0.8, 0.2], [0.5, 0.92], [0.5, 0.08],
@@ -133,6 +135,7 @@ export class QingmingGame {
   private slowLeft = 0;
   private blackChecks = 0;
   private blackRetried = false;
+  private noMsaa = false;
   private gradeSkip = 30;
   private gradeFrames = 0;
   private gradeMs = 0;
@@ -156,7 +159,14 @@ export class QingmingGame {
     this.urlQuality = query.get('q');
     this.quality = resolveQuality(this.urlQuality, this.settings.quality, loadGrade());
 
-    const rig = createGoldenHourRenderRig(container, this.scene, this.quality.profile);
+    try {
+      this.noMsaa = localStorage.getItem(NO_MSAA_KEY) === '1';
+    } catch {
+      /* storage unavailable: the black-frame check still catches it */
+    }
+    const rig = createGoldenHourRenderRig(container, this.scene, this.quality.profile, {
+      multisampling: this.noMsaa ? false : undefined,
+    });
     this.renderer = rig.renderer;
     this.composer = rig.composer;
     this.camera = rig.camera;
@@ -317,14 +327,18 @@ export class QingmingGame {
 
   private applyQuality(): void {
     this.quality = resolveQuality(this.urlQuality, this.settings.quality, loadGrade());
-    applyQualityProfile(this.quality.profile, {
-      renderer: this.renderer,
-      composer: this.composer,
-      grass: this.grass,
-      foliage: this.foliage,
-      structures: this.structRenderer,
-      scene: this.scene,
-    });
+    applyQualityProfile(
+      this.quality.profile,
+      {
+        renderer: this.renderer,
+        composer: this.composer,
+        grass: this.grass,
+        foliage: this.foliage,
+        structures: this.structRenderer,
+        scene: this.scene,
+      },
+      { multisampling: this.noMsaa ? false : undefined },
+    );
     this.graded = !this.quality.auto;
   }
 
@@ -616,6 +630,7 @@ export class QingmingGame {
       if (px[0] + px[1] + px[2] > 12) lit++;
     }
     if (lit > 0) {
+      if (this.blackRetried && !this.noMsaa) this.rememberNoMsaa();
       this.blackChecks = 99;
       return;
     }
@@ -647,6 +662,16 @@ export class QingmingGame {
         ' Every frame came back black: this GPU driver cannot fill the render target. Update the driver or turn hardware acceleration on.',
       `context lost: ${gl.isContextLost()} · samples: ${this.quality.profile.samples} · buffer: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
     );
+  }
+
+  /** Multisampling did not draw on this machine; start every later load without it. */
+  private rememberNoMsaa(): void {
+    this.noMsaa = true;
+    try {
+      localStorage.setItem(NO_MSAA_KEY, '1');
+    } catch {
+      /* storage unavailable: it is re-detected on the next load */
+    }
   }
 
   private measure(realDt: number): void {
