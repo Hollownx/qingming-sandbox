@@ -83,9 +83,10 @@ function applyRenderQuality(
   composer.setPixelRatio(ratio);
   composer.setSize(w, h);
 
+  const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
   for (const target of [composer.renderTarget1, composer.renderTarget2]) {
-    if (target.samples !== profile.samples) {
-      target.samples = profile.samples;
+    if (target.samples !== samples) {
+      target.samples = samples;
       target.dispose(); // re-allocated with the new sample count on the next frame
     }
   }
@@ -107,16 +108,22 @@ export function createGoldenHourRenderRig(
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setSize(w, h);
+  // Half-float colour buffers are what the tone-mapped pipeline wants; a GPU that
+  // cannot render to them would give a black frame, so fall back to 8-bit targets.
+  const floatTargets =
+    renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
   container.appendChild(renderer.domElement);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.22;
-  pmrem.dispose();
+  if (floatTargets) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.22;
+    pmrem.dispose();
+  }
 
   scene.background = new THREE.Color('#86b4dc');
   scene.fog = new THREE.FogExp2('#9ebfe0', 0.0046);
@@ -137,7 +144,10 @@ export function createGoldenHourRenderRig(
   sunLight.shadow.camera.bottom = -d;
   scene.add(sunLight);
 
-  const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: profile.samples });
+  const target = new THREE.WebGLRenderTarget(w, h, {
+    type: floatTargets ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    samples: Math.min(profile.samples, renderer.capabilities.maxSamples),
+  });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.26, 0.25, 1.15);
